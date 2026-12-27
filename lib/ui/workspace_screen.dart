@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
@@ -1459,6 +1459,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   Future<void> _setBarRepeats(int measure) async {
     var start = editor.repeatStarts.contains(measure);
     var end = editor.repeatEnds.contains(measure);
+    var count = editor.repeatCounts[measure] ?? 2;
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -1480,9 +1481,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                   value: end,
                   onChanged: (value) => update(() => end = value),
                 ),
-                const Text(
-                  'Repeat once; without a start sign, repeat from the beginning.',
-                ),
+                if (end)
+                  DropdownButtonFormField<int>(
+                    initialValue: count,
+                    decoration: const InputDecoration(labelText: 'Total plays'),
+                    items: [
+                      for (var i = 2; i <= 12; i++)
+                        DropdownMenuItem(value: i, child: Text('$i times')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) update(() => count = value);
+                    },
+                  ),
+                const Text('Without a start sign, repeat from the beginning.'),
               ],
             ),
           ),
@@ -1494,8 +1505,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
             TextButton(
               onPressed: () {
                 _perform(
-                  () =>
-                      editor.setMeasureRepeats(measure, start: start, end: end),
+                  () => editor.setMeasureRepeats(
+                    measure,
+                    start: start,
+                    end: end,
+                    count: count,
+                  ),
                 );
                 Navigator.pop(context);
               },

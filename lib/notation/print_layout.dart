@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/score.dart';
 import 'score_painter.dart';
@@ -45,6 +45,7 @@ class PrintLayout {
           tempo: firstBar.tempo,
           repeatStart: firstBar.repeatStart,
           repeatEnd: firstBar.repeatEnd,
+          repeatCount: firstBar.repeatCount,
           note: firstBar.note,
           dynamics: firstBar.dynamics,
           arpeggios: firstBar.arpeggios,
@@ -153,6 +154,7 @@ class PrintLayout {
     }
 
     startPage();
+    final repeatLabels = repeatCountLabels(score);
     for (final system in systems(score)) {
       if (y + system.height > pageHeight - margin) {
         await finishPage();
@@ -166,6 +168,7 @@ class PrintLayout {
         selectedPitch: 0,
         staffSpace: staffSpace,
         measureNumberOffset: system.firstMeasure,
+        repeatLabels: repeatLabels,
         showFinalBarline:
             system.firstMeasure + system.score.measures.length ==
             score.measures.length,

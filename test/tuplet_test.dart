@@ -9,7 +9,7 @@ import 'package:claviera/storage/projects.dart';
 import 'package:claviera/notation/score_painter.dart';
 import 'package:claviera/notation/score_viewport.dart';
 import 'package:claviera/ui/workspace_screen.dart';
-import 'package:flutter/material.dart' show MaterialApp, ValueKey;
+import 'package:material_ui/material_ui.dart' show MaterialApp, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
 

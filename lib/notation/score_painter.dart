@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/score.dart';
 import 'beaming.dart';
@@ -42,6 +42,7 @@ class ScorePainter extends CustomPainter {
     this.staffSpace = 10,
     this.measureNumberOffset = 0,
     this.showFinalBarline = true,
+    this.repeatLabels,
   });
 
   final Score score;
@@ -58,6 +59,7 @@ class ScorePainter extends CustomPainter {
   final double staffSpace;
   final int measureNumberOffset;
   final bool showFinalBarline;
+  final Map<int, List<int>>? repeatLabels;
 
   double get _s => staffSpace;
   double get _trebleTop => 8 * _s;
@@ -260,6 +262,7 @@ class ScorePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final counts = repeatLabels ?? repeatCountLabels(score);
     final ink = Paint()
       ..color = const Color(0xff333c39)
       ..strokeWidth = 1;
@@ -385,6 +388,22 @@ class ScorePainter extends CustomPainter {
           canvas,
           Offset(x - number.width / 2, _trebleTop - 2.5 * _s),
         );
+        final repeatCounts =
+            counts[m + (repeatLabels == null ? 0 : measureNumberOffset)];
+        if (repeatCounts != null) {
+          final label = TextPainter(
+            text: TextSpan(
+              text: repeatCounts.map((count) => '$count×').join(', '),
+              style: TextStyle(
+                color: const Color(0xff333c39),
+                fontSize: 1.2 * _s,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          label.paint(canvas, Offset(x + 2.5 * _s, _trebleTop - 2.5 * _s));
+        }
         final note = score.measures[m].note;
         if (note.isNotEmpty) {
           final barWidth = (28 + signatureSpace(score, m)) * _s - .8 * _s;
@@ -821,13 +840,7 @@ class ScorePainter extends CustomPainter {
       };
       _glyph(canvas, glyph, x, y, color: color);
       for (var i = 0; i < dots; i++) {
-        _glyph(
-          canvas,
-          '\uE1E7',
-          x + (1.6 + i * .6) * _s,
-          y,
-          color: color,
-        );
+        _glyph(canvas, '\uE1E7', x + (1.6 + i * .6) * _s, y, color: color);
       }
       if (event.articulations.contains(Articulation.fermata)) {
         _glyph(canvas, '\uE4C0', x, y - 3.5 * _s, color: color);
@@ -1000,6 +1013,7 @@ class ScorePainter extends CustomPainter {
       previewDuration != oldDelegate.previewDuration ||
       previewVoice != oldDelegate.previewVoice ||
       measureNumberOffset != oldDelegate.measureNumberOffset ||
+      repeatLabels != oldDelegate.repeatLabels ||
       showFinalBarline != oldDelegate.showFinalBarline ||
       staffSpace != oldDelegate.staffSpace;
 }

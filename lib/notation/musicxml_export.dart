@@ -16,18 +16,30 @@ class MusicXmlExport {
       throw StateError('Finish or remove the unfinished hairpin first.');
     }
     final score = editor.score;
+    final repeatLabels = repeatCountLabels(score);
     final xml = XmlBuilder();
 
     void text(String name, Object value) =>
         xml.element(name, nest: value.toString());
 
-    void repeat(String location, String direction, {bool finalBar = false}) {
+    void repeat(
+      String location,
+      String direction, {
+      bool finalBar = false,
+      int count = 2,
+    }) {
       xml.element(
         'barline',
         attributes: {'location': location},
         nest: () {
           if (finalBar) text('bar-style', 'light-heavy');
-          xml.element('repeat', attributes: {'direction': direction});
+          xml.element(
+            'repeat',
+            attributes: {
+              'direction': direction,
+              if (count > 2) 'times': '$count',
+            },
+          );
         },
       );
     }
@@ -268,6 +280,23 @@ class MusicXmlExport {
                       },
                     );
                   }
+                  for (final count in repeatLabels[index] ?? <int>[]) {
+                    xml.element(
+                      'direction',
+                      attributes: {'placement': 'above'},
+                      nest: () {
+                        xml.element(
+                          'direction-type',
+                          nest: () => xml.element(
+                            'words',
+                            attributes: {'font-weight': 'bold'},
+                            nest: '$count×',
+                          ),
+                        );
+                        text('staff', 1);
+                      },
+                    );
+                  }
                   final tempo =
                       measure.tempo ?? (index == 0 ? initialTempo : null);
                   if (tempo != null) {
@@ -417,6 +446,7 @@ class MusicXmlExport {
                       'right',
                       'backward',
                       finalBar: index == score.measures.length - 1,
+                      count: measure.repeatCount,
                     );
                   } else if (index == score.measures.length - 1) {
                     xml.element(

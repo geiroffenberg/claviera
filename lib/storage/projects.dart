@@ -44,9 +44,12 @@ class ProjectCodec {
     );
     // Version 10 and later always write the tie flags.
     final hasNotes = project.editor.barNotes.isNotEmpty;
-    final writeTies = hasTies || hasTuplets || hasNotes;
+    final hasRepeatCounts = project.editor.repeatCounts.isNotEmpty;
+    final writeTies = hasTies || hasTuplets || hasNotes || hasRepeatCounts;
     return jsonEncode({
-      'version': hasNotes
+      'version': hasRepeatCounts
+          ? 13
+          : hasNotes
           ? 12
           : hasTuplets
           ? 11
@@ -113,6 +116,13 @@ class ProjectCodec {
         'repeatStarts': project.editor.repeatStarts.toList()..sort(),
       if (project.editor.repeatEnds.isNotEmpty)
         'repeatEnds': project.editor.repeatEnds.toList()..sort(),
+      if (hasRepeatCounts)
+        'repeatCounts': [
+          for (final entry
+              in (project.editor.repeatCounts.entries.toList()
+                ..sort((a, b) => a.key.compareTo(b.key))))
+            {'measure': entry.key, 'count': entry.value},
+        ],
       if (project.editor.tempoChanges.isNotEmpty)
         'tempoChanges': [
           for (final entry
@@ -196,7 +206,7 @@ class ProjectCodec {
     }
 
     final version = raw['version'];
-    if (version is! int || version < 1 || version > 12) {
+    if (version is! int || version < 1 || version > 13) {
       throw const FormatException('Unsupported project version.');
     }
     final name = raw['name'];
@@ -293,6 +303,24 @@ class ProjectCodec {
 
     final starts = version >= 4 ? repeatMarks('repeatStarts') : <int>{};
     final ends = version >= 4 ? repeatMarks('repeatEnds') : <int>{};
+    final repeatCounts = <int, int>{};
+    if (version >= 13) {
+      final values = raw['repeatCounts'];
+      if (values is! List || values.isEmpty) {
+        throw const FormatException('Invalid repeatCounts.');
+      }
+      for (final value in values) {
+        if (value is! Map<String, dynamic>) {
+          throw const FormatException('Invalid repeatCounts.');
+        }
+        final measure = number(value, 'measure', 0, count - 1);
+        final plays = number(value, 'count', 3, 12);
+        if (!ends.contains(measure) || repeatCounts.containsKey(measure)) {
+          throw const FormatException('Invalid repeatCounts.');
+        }
+        repeatCounts[measure] = plays;
+      }
+    }
     final layout = Score(
       title: name,
       beatsPerMeasure: beats,
@@ -503,6 +531,7 @@ class ProjectCodec {
             keySignature: keys[i],
             repeatStart: starts.contains(i),
             repeatEnd: ends.contains(i),
+            repeatCount: repeatCounts[i] ?? 2,
             note: barNotes[i] ?? '',
             dynamics: dynamics[i],
             arpeggios: arpeggios[i],

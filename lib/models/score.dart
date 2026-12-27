@@ -250,6 +250,7 @@ class Measure {
     this.keySignature,
     this.repeatStart = false,
     this.repeatEnd = false,
+    this.repeatCount = 2,
     this.dynamics = const {},
     this.arpeggios = const {},
     this.note = '',
@@ -261,9 +262,26 @@ class Measure {
   final int? keySignature;
   final bool repeatStart;
   final bool repeatEnd;
+  final int repeatCount;
   final Map<int, DynamicMark> dynamics;
   final Map<int, ArpeggioDirection> arpeggios;
   final String note;
+}
+
+Map<int, List<int>> repeatCountLabels(Score score) {
+  final labels = <int, List<int>>{};
+  int? start;
+  for (var i = 0; i < score.measures.length; i++) {
+    final measure = score.measures[i];
+    if (measure.repeatStart) start ??= i;
+    if (measure.repeatEnd) {
+      if (measure.repeatCount > 2) {
+        labels.putIfAbsent(start ?? 0, () => []).add(measure.repeatCount);
+      }
+      start = null;
+    }
+  }
+  return labels;
 }
 
 class Score {

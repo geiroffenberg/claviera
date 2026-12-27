@@ -6,10 +6,13 @@ import 'package:claviera/main.dart';
 import 'package:claviera/models/blank_score.dart';
 import 'package:claviera/models/score.dart';
 import 'package:claviera/notation/score_painter.dart';
+import 'package:claviera/notation/print_layout.dart';
 import 'package:claviera/notation/score_viewport.dart';
+import 'package:claviera/notation/musicxml_export.dart';
 import 'package:claviera/storage/projects.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xml/xml.dart';
 
 ScoreEditor fixture() {
   final editor = ScoreEditor(blankScore);
@@ -26,6 +29,139 @@ ScoreEditor fixture() {
 }
 
 void main() {
+  test(
+    'custom counts play the passage the specified total number of times',
+    () {
+      final editor = fixture();
+      editor.setMeasureRepeats(1, start: true, end: false);
+      editor.setMeasureRepeats(2, start: false, end: true, count: 4);
+      expect(PlaybackPlan(editor, 120).notes.map((n) => n.midi), [
+        60,
+        61,
+        62,
+        61,
+        62,
+        61,
+        62,
+        61,
+        62,
+        63,
+      ]);
+      expect(
+        PlaybackPlan(editor, 120, startMeasure: 2).notes.map((n) => n.midi),
+        [62, 61, 62, 61, 62, 61, 62, 63],
+      );
+      editor.setMeasureRepeats(2, start: false, end: true, count: 12);
+      expect(
+        PlaybackPlan(editor, 120).notes.where((n) => n.midi == 61),
+        hasLength(12),
+      );
+      expect(
+        () => editor.setMeasureRepeats(2, start: false, end: true, count: 13),
+        throwsA(isA<EditException>()),
+      );
+    },
+  );
+
+  test('counts persist, undo, move with bars and clear with end signs', () {
+    final editor = fixture();
+    editor.setMeasureRepeats(2, start: false, end: true, count: 6);
+    editor.undo();
+    expect(editor.repeatCounts, isEmpty);
+    editor.redo();
+    final encoded = ProjectCodec.encode(
+      Project(name: 'Repeat', tempo: 120, editor: editor),
+    );
+    expect((jsonDecode(encoded) as Map)['version'], 13);
+    final restored = ProjectCodec.decode(encoded).editor;
+    expect(restored.repeatCounts, {2: 6});
+    expect(
+      PlaybackPlan(restored, 120).notes.where((n) => n.midi == 60),
+      hasLength(6),
+    );
+    final invalid = jsonDecode(encoded) as Map<String, dynamic>;
+    invalid['repeatCounts'] = [
+      {'measure': 1, 'count': 6},
+    ];
+    expect(
+      () => ProjectCodec.decode(jsonEncode(invalid)),
+      throwsFormatException,
+    );
+    invalid['repeatCounts'] = [
+      {'measure': 2, 'count': 13},
+    ];
+    expect(
+      () => ProjectCodec.decode(jsonEncode(invalid)),
+      throwsFormatException,
+    );
+    final clip = restored.copyBars(2, 1, initialTempo: 120);
+    restored.pasteBars(0, clip, initialTempo: 120);
+    expect(restored.repeatCounts, {0: 6, 3: 6});
+    restored.setMeasureRepeats(0, start: false, end: false);
+    expect(restored.repeatCounts, {3: 6});
+  });
+
+  testWidgets('labels and MusicXML keep counts when repeats cross systems', (
+    tester,
+  ) async {
+    final editor = ScoreEditor(
+      Score(
+        title: 'Repeat',
+        beatsPerMeasure: 4,
+        beatUnit: 4,
+        measures: List.generate(12, (_) => const Measure()),
+      ),
+    );
+    editor.setMeasureRepeats(5, start: true, end: false);
+    editor.setMeasureRepeats(10, start: false, end: true, count: 4);
+    final score = editor.score;
+    expect(repeatCountLabels(score), {
+      5: [4],
+    });
+    final systems = PrintLayout.systems(score);
+    expect(systems.length, greaterThan(1));
+    final first = systems.lastWhere((system) => system.firstMeasure <= 5);
+    expect(first.firstMeasure, greaterThan(0));
+    expect(
+      first.firstMeasure + first.score.measures.length,
+      lessThanOrEqualTo(10),
+    );
+    final canvas = TestRecordingCanvas();
+    ScorePainter(
+      score: first.score,
+      selectedEvent: null,
+      selectedPitch: 0,
+      repeatLabels: repeatCountLabels(score),
+      measureNumberOffset: first.firstMeasure,
+    ).paint(
+      canvas,
+      Size(ScorePainter.widthFor(first.score, 10), ScorePainter.heightFor(10)),
+    );
+    final without = TestRecordingCanvas();
+    ScorePainter(
+      score: first.score,
+      selectedEvent: null,
+      selectedPitch: 0,
+      repeatLabels: const {},
+    ).paint(
+      without,
+      Size(ScorePainter.widthFor(first.score, 10), ScorePainter.heightFor(10)),
+    );
+    int paragraphs(TestRecordingCanvas c) => c.invocations
+        .where((call) => call.invocation.memberName == #drawParagraph)
+        .length;
+    expect(paragraphs(canvas), paragraphs(without) + 1);
+    final xml = XmlDocument.parse(
+      utf8.decode(MusicXmlExport.encode(editor, 120, 'Repeat')),
+    );
+    final measures = xml.findAllElements('measure').toList();
+    expect(measures[5].findAllElements('words').single.innerText, '4×');
+    expect(
+      measures[10].findAllElements('repeat').single.getAttribute('times'),
+      '4',
+    );
+  });
+
   test('repeat plays selected bars twice then continues', () {
     final editor = fixture();
     editor.setMeasureRepeats(1, start: true, end: false);
@@ -270,6 +406,51 @@ void main() {
         .measures[1];
     expect(bar.repeatStart, false);
     expect(bar.repeatEnd, false);
+  });
+
+  testWidgets('bar repeat dialog sets and reopens the total plays', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(900, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const ClavieraApp());
+    final canvas = find.byKey(const ValueKey('score-canvas'));
+    Future<void> open() async {
+      await tester.tapAt(tester.getTopLeft(canvas) + const Offset(410, 60));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Repeats'));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await tester.tap(find.text('End repeat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2 times'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4 times').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ScoreViewport>(find.byType(ScoreViewport))
+          .score
+          .measures[1]
+          .repeatCount,
+      4,
+    );
+    await open();
+    expect(find.text('4 times'), findsOneWidget);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ScoreViewport>(find.byType(ScoreViewport))
+          .score
+          .measures[1]
+          .repeatCount,
+      4,
+    );
   });
 
   testWidgets('all bar settings choices are tappable on a short screen', (

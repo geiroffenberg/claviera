@@ -3,7 +3,7 @@ import 'package:claviera/billing/pro_purchase_service.dart';
 import 'package:claviera/models/score.dart';
 import 'package:claviera/notation/score_viewport.dart';
 import 'package:claviera/ui/workspace_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

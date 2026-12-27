@@ -78,6 +78,7 @@ class _Snapshot {
     this.keys,
     this.repeatStarts,
     this.repeatEnds,
+    this.repeatCounts,
     this.dynamics,
     this.hairpins,
     this.arpeggios,
@@ -94,6 +95,7 @@ class _Snapshot {
   final Map<int, int> keys;
   final Set<int> repeatStarts;
   final Set<int> repeatEnds;
+  final Map<int, int> repeatCounts;
   final Map<int, DynamicMark> dynamics;
   final List<Hairpin> hairpins;
   final Map<int, ArpeggioDirection> arpeggios;
@@ -110,6 +112,7 @@ class _BarData {
     this.explicitTempo = false,
     this.repeatStart = false,
     this.repeatEnd = false,
+    this.repeatCount = 2,
     this.note = '',
   });
 
@@ -121,6 +124,7 @@ class _BarData {
   final bool explicitTempo;
   final bool repeatStart;
   final bool repeatEnd;
+  final int repeatCount;
   final String note;
 }
 
@@ -170,6 +174,12 @@ class ScoreEditor {
         for (var i = 0; i < source.measures.length; i++)
           if (source.measures[i].repeatEnd) i,
       },
+      _repeatCounts = {
+        for (var i = 0; i < source.measures.length; i++)
+          if (source.measures[i].repeatEnd &&
+              source.measures[i].repeatCount != 2)
+            i: source.measures[i].repeatCount,
+      },
       _dynamics = {
         for (var i = 0; i < source.measures.length; i++)
           for (final entry in source.measures[i].dynamics.entries)
@@ -186,6 +196,9 @@ class ScoreEditor {
           if (source.measures[i].note.isNotEmpty) i: source.measures[i].note,
       },
       _measureCount = source.measures.length {
+    if (_repeatCounts.values.any((count) => count < 2 || count > 12)) {
+      throw ArgumentError('Invalid repeat count.');
+    }
     for (var measure = 0; measure < source.measures.length; measure++) {
       for (final event in source.measures[measure].events) {
         if (!validArticulations(event.articulations, isRest: event.isRest)) {
@@ -248,11 +261,13 @@ class ScoreEditor {
   Set<int> _repeatStarts;
   Map<int, String> _notes;
   Set<int> _repeatEnds;
+  Map<int, int> _repeatCounts;
   Map<int, DynamicMark> _dynamics;
   List<Hairpin> _hairpins;
   Map<int, ArpeggioDirection> _arpeggios;
   Set<int> get repeatStarts => Set.unmodifiable(_repeatStarts);
   Set<int> get repeatEnds => Set.unmodifiable(_repeatEnds);
+  Map<int, int> get repeatCounts => Map.unmodifiable(_repeatCounts);
   Map<int, int> get tempoChanges => Map.unmodifiable(_tempos);
   Map<int, TimeSignature> get timeChanges => Map.unmodifiable(_times);
   Map<int, int> get keyChanges => Map.unmodifiable(_keys);
@@ -512,6 +527,7 @@ class ScoreEditor {
     Map.of(_keys),
     Set.of(_repeatStarts),
     Set.of(_repeatEnds),
+    Map.of(_repeatCounts),
     Map.of(_dynamics),
     List.of(_hairpins),
     Map.of(_arpeggios),
@@ -530,6 +546,7 @@ class ScoreEditor {
     _keys = Map.of(snapshot.keys);
     _repeatStarts = Set.of(snapshot.repeatStarts);
     _repeatEnds = Set.of(snapshot.repeatEnds);
+    _repeatCounts = Map.of(snapshot.repeatCounts);
     _dynamics = Map.of(snapshot.dynamics);
     _hairpins = List.of(snapshot.hairpins);
     _arpeggios = Map.of(snapshot.arpeggios);
@@ -662,12 +679,17 @@ class ScoreEditor {
     int measure, {
     required bool start,
     required bool end,
+    int count = 2,
   }) {
     if (measure < 0 || measure >= _measureCount) {
       throw const EditException('Invalid bar.');
     }
+    if (count < 2 || count > 12) {
+      throw const EditException('Repeat count must be between 2 and 12.');
+    }
     if (_repeatStarts.contains(measure) == start &&
-        _repeatEnds.contains(measure) == end) {
+        _repeatEnds.contains(measure) == end &&
+        (_repeatCounts[measure] ?? 2) == (end ? count : 2)) {
       return;
     }
     _commit(() {
@@ -680,6 +702,11 @@ class ScoreEditor {
         _repeatEnds.add(measure);
       } else {
         _repeatEnds.remove(measure);
+      }
+      if (end && count > 2) {
+        _repeatCounts[measure] = count;
+      } else {
+        _repeatCounts.remove(measure);
       }
     });
   }
@@ -960,6 +987,7 @@ class ScoreEditor {
           explicitTempo: _tempos.containsKey(i),
           repeatStart: _repeatStarts.contains(i),
           repeatEnd: _repeatEnds.contains(i),
+          repeatCount: _repeatCounts[i] ?? 2,
           note: _notes[i] ?? '',
         ),
     ];
@@ -1184,6 +1212,11 @@ class ScoreEditor {
       _repeatEnds = {
         for (var i = 0; i < bars.length; i++)
           if (bars[i].repeatEnd) i,
+      };
+      _repeatCounts = {
+        for (var i = 0; i < bars.length; i++)
+          if (bars[i].repeatEnd && bars[i].repeatCount > 2)
+            i: bars[i].repeatCount,
       };
       _notes = {
         for (var i = 0; i < bars.length; i++)
@@ -1997,6 +2030,7 @@ class ScoreEditor {
             keySignature: _keys[i],
             repeatStart: _repeatStarts.contains(i),
             repeatEnd: _repeatEnds.contains(i),
+            repeatCount: _repeatCounts[i] ?? 2,
             note: _notes[i] ?? '',
             dynamics: {
               for (final entry in _dynamics.entries)

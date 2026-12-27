@@ -122,11 +122,12 @@ extracted or shared; it is not strong protection against payment bypass.
   one bar must remain. Operations that would split a tied note or a hairpin
   across a bar boundary are blocked; edit the tie or hairpin first.
 - Choose **Repeats** in Bar settings to add a start sign at the beginning or an
-  end sign at the end of that bar. An end sign plays the passage one additional
-  time, then continues; without an unmatched start sign it repeats from the
-  beginning. Each end sign repeats once, and separate consecutive repeats are
-  supported. Tempo on a jump returns to the tempo in effect at its destination.
-  Repeat signs are saved and support Undo and Redo.
+  end sign at the end of that bar. An end sign plays the passage twice by
+  default; choose 2–12 total plays in its settings. Counts above 2 appear
+  above the first bar of the repeated passage. Without an unmatched start sign,
+  it repeats from the beginning. Separate consecutive repeats are supported.
+  Tempo on a jump returns to the tempo in effect at its destination.
+  Repeat signs and counts are saved and support Undo and Redo.
   Nested repeats are not yet supported; playback reports an error for nested
   start signs. Playback also reports an error if a tied note crosses a repeat
   jump or destination boundary; edit the tie before playing.
@@ -195,14 +196,15 @@ extracted or shared; it is not strong protection against payment bypass.
   before printing. PDF is for sharing/printing, not reopening for editing.
 - Choose **Export MIDI** to save a standard `.mid` file with Android's file
   picker. It includes all voices, chords, rests as silence, sustained ties,
-  tempo, time and key changes. Repeat passages are written out twice; the
+  tempo, time and key changes. Repeat passages are written out for the selected
+  number of plays; the
   same unsupported repeat structures and ties as playback are reported.
   MIDI exports use piano sounds and are not editable Claviera projects.
   Because the editor stores key signatures but not major/minor mode, MIDI key
   signature metadata is marked major. Pitches are unchanged.
 - Choose **Export MusicXML** to save a `.musicxml` score using Android's file
   picker. It contains both staves, voices, notes, rests, chords, ties, tempo,
-  key and time changes, and repeat signs. Unlike MIDI, repeat passages remain
+  key and time changes, repeat signs and counts. Unlike MIDI, repeat passages remain
   written as repeats rather than being expanded. The export can be opened in
   compatible notation software, but is not a Claviera project file.
 - The menu contains **New score**, **Open project**, **Save**, **Save as** and

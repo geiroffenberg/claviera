@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'workspace_screen.dart' show ChordStackIcon, TieIcon;
 
@@ -305,7 +305,9 @@ void showUserManual(BuildContext context) {
         (
           [_icon(Icons.repeat)],
           'Repeats',
-          'Add or remove repeat signs. Each end sign repeats its passage once.',
+          'Add or remove repeat signs. Set the end sign to play the passage '
+              '2 to 12 times in total. Without a start sign, playback repeats '
+              'from the beginning.',
         ),
         (
           [_icon(Icons.swap_horiz)],

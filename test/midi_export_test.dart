@@ -5,7 +5,7 @@ import 'package:claviera/main.dart';
 import 'package:claviera/models/blank_score.dart';
 import 'package:claviera/models/score.dart';
 import 'package:claviera/storage/projects.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

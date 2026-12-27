@@ -39,6 +39,7 @@ dependencies:
   shared_preferences: ^2.5.6
   in_app_purchase_android: ^0.5.5
 
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -36,6 +36,7 @@ class ScoreTimeline {
     soundingEvents = _mergeTiedEvents(events);
     final starts = editor.repeatStarts;
     final ends = editor.repeatEnds;
+    final counts = editor.repeatCounts;
     final destinations = <int, int>{};
     int? open;
     for (var measure = 0; measure < editor.measureCount; measure++) {
@@ -75,13 +76,13 @@ class ScoreTimeline {
         }
       }
     }
-    final repeated = <int>{};
+    final repeated = <int, int>{};
     var cursor = editor.measureStart(startMeasure);
     while (cursor < lastTick) {
       int? nextEnd;
       for (final end in ends) {
         final boundary = editor.measureStart(end + 1);
-        if (!repeated.contains(end) &&
+        if ((repeated[end] ?? 0) < (counts[end] ?? 2) - 1 &&
             boundary > cursor &&
             boundary <= lastTick &&
             (nextEnd == null || end < nextEnd)) {
@@ -94,7 +95,7 @@ class ScoreTimeline {
       }
       final boundary = editor.measureStart(nextEnd + 1);
       spans.add((cursor, boundary));
-      repeated.add(nextEnd);
+      repeated[nextEnd] = (repeated[nextEnd] ?? 0) + 1;
       cursor = editor.measureStart(destinations[nextEnd]!);
     }
   }
