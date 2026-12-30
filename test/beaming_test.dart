@@ -1,6 +1,9 @@
+import 'dart:ui' as ui;
+
 import 'package:claviera/models/score.dart';
 import 'package:claviera/notation/beaming.dart';
 import 'package:claviera/notation/score_painter.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -194,6 +197,122 @@ void main() {
         paragraphs(rest: rest, fermata: true),
         paragraphs(rest: rest, fermata: false) + 1,
       );
+    }
+  });
+
+  testWidgets('fermatas are upright above the upper staff for every voice', (
+    tester,
+  ) async {
+    final loader = FontLoader('Bravura')
+      ..addFont(rootBundle.load('assets/fonts/Bravura.otf'));
+    await loader.load();
+
+    TextPainter fermataText(String glyph) => TextPainter(
+      text: TextSpan(
+        text: glyph,
+        style: const TextStyle(
+          fontFamily: 'Bravura',
+          fontSize: 40,
+          color: Color(0xff252c2a),
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    Future<List<int>> pixels(void Function(Canvas) draw) async {
+      return (await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        draw(Canvas(recorder));
+        final image = await recorder.endRecording().toImage(80, 80);
+        final bytes = await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        image.dispose();
+        return bytes!.buffer.asUint8List();
+      }))!;
+    }
+
+    final upright = fermataText('\uE4C0');
+    final expectedPixels = await pixels(
+      (canvas) => upright.paint(canvas, const Offset(20, 20)),
+    );
+    final inverted = fermataText('\uE4C1');
+    expect(
+      await pixels((canvas) => inverted.paint(canvas, const Offset(20, 20))),
+      isNot(orderedEquals(expectedPixels)),
+    );
+
+    for (final voice in Voice.values) {
+      for (final rest in [false, true]) {
+        for (final staff in Staff.values) {
+          final score = Score(
+            title: '',
+            beatsPerMeasure: 4,
+            beatUnit: 4,
+            measures: [
+              const Measure(),
+              Measure(
+                events: [
+                  NotationEvent(
+                    startTick: 960,
+                    durationTicks: 960,
+                    voice: voice,
+                    staff: staff,
+                    pitches: rest
+                        ? []
+                        : const [
+                            Pitch(diatonicStep: 30, midiNote: 64),
+                            Pitch(diatonicStep: 45, midiNote: 89),
+                          ],
+                    articulations: {
+                      Articulation.fermata,
+                      if (!rest) Articulation.accent,
+                    },
+                  ),
+                  event(1920, 960),
+                ],
+              ),
+            ],
+          );
+          final canvas = TestRecordingCanvas();
+          ScorePainter(
+            score: score,
+            selectedEvent: null,
+            selectedPitch: 0,
+          ).paint(
+            canvas,
+            Size(ScorePainter.widthFor(score, 10), ScorePainter.heightFor(10)),
+          );
+          final call = canvas.invocations.last.invocation;
+          expect(call.memberName, #drawParagraph);
+          final offset = call.positionalArguments[1] as Offset;
+          expect(
+            offset.dx,
+            closeTo(
+              ScorePainter.eventXFor(score, 1, 960, 10) + 6 - upright.width / 2,
+              .001,
+            ),
+          );
+          expect(
+            offset.dy,
+            closeTo(
+              50 -
+                  upright.computeDistanceToActualBaseline(
+                    TextBaseline.alphabetic,
+                  ),
+              .001,
+            ),
+          );
+          final paragraph = call.positionalArguments.first as ui.Paragraph;
+          expect(
+            await pixels(
+              (canvas) => canvas.drawParagraph(paragraph, const Offset(20, 20)),
+            ),
+            orderedEquals(expectedPixels),
+          );
+        }
+      }
     }
   });
 

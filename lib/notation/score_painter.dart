@@ -226,6 +226,7 @@ class ScorePainter extends CustomPainter {
     double baseline, {
     Color color = const Color(0xff252c2a),
     double? size,
+    bool centered = false,
   }) {
     final text = TextPainter(
       text: TextSpan(
@@ -242,7 +243,7 @@ class ScorePainter extends CustomPainter {
     text.paint(
       canvas,
       Offset(
-        x,
+        x - (centered ? text.width / 2 : 0),
         baseline -
             text.computeDistanceToActualBaseline(TextBaseline.alphabetic),
       ),
@@ -258,6 +259,22 @@ class ScorePainter extends CustomPainter {
 
   double _pitchY(Pitch pitch, Staff staff) {
     return pitchY(pitch, staff, _s);
+  }
+
+  Color _eventColor(
+    NotationEvent event, {
+    bool preview = false,
+    bool playing = false,
+  }) {
+    final selected =
+        event.eventId != null && event.eventId == selectedEvent?.eventId;
+    return preview
+        ? const Color(0x991a8171)
+        : playing
+        ? const Color(0xff2856ad)
+        : selected
+        ? const Color(0xff1a8171)
+        : const Color(0xff252c2a);
   }
 
   @override
@@ -665,6 +682,25 @@ class ScorePainter extends CustomPainter {
         );
       }
     }
+    for (var m = 0; m < score.measures.length; m++) {
+      for (final event in score.measures[m].events) {
+        if (!event.articulations.contains(Articulation.fermata)) continue;
+        final segment = event.eventId == null
+            ? null
+            : (measure: m, startTick: event.startTick, eventId: event.eventId!);
+        _glyph(
+          canvas,
+          '\uE4C0',
+          eventXFor(score, m, event.startTick, _s) + .6 * _s,
+          _trebleTop - 3 * _s,
+          centered: true,
+          color: _eventColor(
+            event,
+            playing: segment != null && playingSegments.contains(segment),
+          ),
+        );
+      }
+    }
   }
 
   void _drawArpeggio(
@@ -817,13 +853,7 @@ class ScorePainter extends CustomPainter {
     final top = event.staff == Staff.treble ? _trebleTop : _bassTop;
     final selected =
         event.eventId != null && event.eventId == selectedEvent?.eventId;
-    final color = preview
-        ? const Color(0x991a8171)
-        : playing
-        ? const Color(0xff2856ad)
-        : selected
-        ? const Color(0xff1a8171)
-        : const Color(0xff252c2a);
+    final color = _eventColor(event, preview: preview, playing: playing);
     final duration = event.durationTicks;
     final base = baseDuration(duration, tuplet: event.tuplet);
     final dots = notationForDuration(duration, tuplet: event.tuplet)?.dots ?? 0;
@@ -841,9 +871,6 @@ class ScorePainter extends CustomPainter {
       _glyph(canvas, glyph, x, y, color: color);
       for (var i = 0; i < dots; i++) {
         _glyph(canvas, '\uE1E7', x + (1.6 + i * .6) * _s, y, color: color);
-      }
-      if (event.articulations.contains(Articulation.fermata)) {
-        _glyph(canvas, '\uE4C0', x, y - 3.5 * _s, color: color);
       }
       return;
     }
@@ -927,31 +954,13 @@ class ScorePainter extends CustomPainter {
         color: color,
       );
     }
-    if (event.articulations.contains(Articulation.fermata)) {
-      _glyph(
-        canvas,
-        up ? '\uE4C1' : '\uE4C0',
-        x,
-        markY + (up ? 1 : -1) * glyphs.length * _s,
-        color: color,
-      );
-    }
     for (final mark in event.articulations.where((mark) => mark.isOrnament)) {
       final ornamentY = up
           ? math.min(
               math.min(top - .5 * _s, ys.reduce(math.min) - 4.5 * _s),
               (beamY ?? double.infinity) - _s,
             )
-          : math.min(
-              top - .5 * _s,
-              markY -
-                  (glyphs.length +
-                          (event.articulations.contains(Articulation.fermata)
-                              ? 1
-                              : 0) +
-                          1) *
-                      _s,
-            );
+          : math.min(top - .5 * _s, markY - (glyphs.length + 1) * _s);
       _glyph(
         canvas,
         switch (mark) {

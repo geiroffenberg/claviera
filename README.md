@@ -151,6 +151,7 @@ extracted or shared; it is not strong protection against payment bypass.
   instead of maximum volume so accents can be heard; scores without accents
   retain their previous volume.
 - Select a note, chord or rest and use **Articulations** to add a fermata.
+  It appears upright above the upper staff, aligned with the selected event.
   It appears on the final segment of a tied note and is included in PDF and
   MusicXML. Playback and MIDI pause the entire score at its end for half its
   written duration; simultaneous fermatas ending together use the longest
