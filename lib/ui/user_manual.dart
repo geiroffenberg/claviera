@@ -154,6 +154,15 @@ void showUserManual(BuildContext context) {
     (
       'Articulation palette (Pro)',
       [
+        (
+          [_symbol('\uE1D7', music: true)],
+          'Grace note',
+          'Add one slashed grace note to a selected note or chord. In Edit '
+              'mode, tap and drag it to change pitch, use accidentals, or '
+              'delete it without deleting the main note. It is saved and '
+              'included in PDF and MusicXML, but does not sound in playback '
+              'or MIDI.',
+        ),
         ([_symbol('\uE4A2', music: true)], 'Staccato', 'Shorten the note.'),
         (
           [_symbol('\uE4A6', music: true)],

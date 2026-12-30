@@ -81,6 +81,12 @@ void main() {
       final project = Project(name: 'Song', tempo: 120, editor: editor);
       final old = ProjectCodec.encode(project);
       expect(ProjectCodec.decode(old).editor.composer, isEmpty);
+      final oldWithUnknownField = jsonDecode(old) as Map<String, dynamic>;
+      oldWithUnknownField['composer'] = '';
+      expect(
+        ProjectCodec.decode(jsonEncode(oldWithUnknownField)).editor.composer,
+        isEmpty,
+      );
       final legacyEditor = ScoreEditor(blankScore);
       legacyEditor.startPedal(0);
       legacyEditor.endPedal(960);

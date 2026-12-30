@@ -109,7 +109,10 @@ class PrintLayout {
       var bottom = ScorePainter.heightForScore(system, systemStaffSpace);
       for (final measure in system.measures) {
         for (final event in measure.events) {
-          for (final pitch in event.pitches) {
+          for (final pitch in [
+            ...event.pitches,
+            if (event.gracePitch != null) event.gracePitch!,
+          ]) {
             final y = ScorePainter.pitchY(pitch, event.staff, systemStaffSpace);
             top = math.min(top, y - 7 * systemStaffSpace);
             bottom = math.max(bottom, y + 7 * systemStaffSpace);

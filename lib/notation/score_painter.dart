@@ -38,7 +38,11 @@ class _MeasureSpacing {
       0: _SpacingColumn(),
       ticks: _SpacingColumn(),
     };
+    final graces = <int, List<NotationEvent>>{};
     for (final event in measure.events) {
+      if (event.gracePitch != null) {
+        graces.putIfAbsent(event.startTick, () => []).add(event);
+      }
       final column = columns.putIfAbsent(event.startTick, _SpacingColumn.new);
       column.hasEvent = true;
       if (event.isRest) {
@@ -78,6 +82,15 @@ class _MeasureSpacing {
       final column = columns[tick];
       if (column != null && column.hasEvent) column.left += 1.2;
     }
+    for (final entry in graces.entries) {
+      final events = entry.value
+        ..sort((a, b) => a.voice.index.compareTo(b.voice.index));
+      final column = columns[entry.key]!;
+      for (var i = 0; i < events.length; i++) {
+        graceOffsets[events[i]] = column.left + 1.7 + 3 * i;
+      }
+      column.left += 3 * events.length;
+    }
     _ticks = columns.keys.toList()..sort();
     _positions = <double>[];
     var position = math.max(3.0, columns[0]!.left + .5);
@@ -104,6 +117,7 @@ class _MeasureSpacing {
   late final List<int> _ticks;
   late final List<double> _positions;
   late final double width;
+  final graceOffsets = <NotationEvent, double>{};
 
   double at(int tick) {
     if (tick <= _ticks.first) return _positions.first;
@@ -153,6 +167,7 @@ class ScorePainter extends CustomPainter {
     required this.selectedEvent,
     required this.selectedPitch,
     this.selectedMeasure,
+    this.selectedGrace = false,
     this.cursorTick,
     this.playingSegments = const {},
     this.playingPitches = const {},
@@ -173,6 +188,7 @@ class ScorePainter extends CustomPainter {
   final NotationEvent? selectedEvent;
   final int selectedPitch;
   final int? selectedMeasure;
+  final bool selectedGrace;
   final int? cursorTick;
   final Set<PlaybackSegment> playingSegments;
   final Map<PlaybackSegment, Set<int>> playingPitches;
@@ -227,6 +243,15 @@ class ScorePainter extends CustomPainter {
 
   static double measureWidth(Score score, int measure, double s) =>
       barX(score, measure + 1, s) - barX(score, measure, s);
+
+  static double graceXFor(
+    Score score,
+    int measure,
+    NotationEvent event,
+    double s,
+  ) =>
+      eventXFor(score, measure, event.startTick, s) -
+      _spacing(score).measures[measure].graceOffsets[event]! * s;
 
   static double startFor(Score score, double s) =>
       (13 + score.keySignature.abs() * .8) * s;
@@ -425,7 +450,9 @@ class ScorePainter extends CustomPainter {
     bool playing = false,
   }) {
     final selected =
-        event.eventId != null && event.eventId == selectedEvent?.eventId;
+        !selectedGrace &&
+        event.eventId != null &&
+        event.eventId == selectedEvent?.eventId;
     return preview
         ? const Color(0x991a8171)
         : playing
@@ -753,6 +780,9 @@ class ScorePainter extends CustomPainter {
       }
       for (final event in score.measures[m].events) {
         final x = eventXFor(score, m, event.startTick, _s);
+        if (event.gracePitch != null) {
+          _drawGrace(canvas, event, graceXFor(score, m, event, _s), ink);
+        }
         final segment = event.eventId == null
             ? null
             : (measure: m, startTick: event.startTick, eventId: event.eventId!);
@@ -916,9 +946,7 @@ class ScorePainter extends CustomPainter {
       draw(
         pedal.start,
         '\uE650',
-        pedal.end == null
-            ? const Color(0xffc63838)
-            : const Color(0xff252c2a),
+        pedal.end == null ? const Color(0xffc63838) : const Color(0xff252c2a),
       );
       if (pedal.end != null) {
         draw(pedal.end!, '\uE655', const Color(0xff252c2a));
@@ -954,6 +982,55 @@ class ScorePainter extends CustomPainter {
     path.lineTo(x, tip);
     path.lineTo(x + .35 * _s, tip + sign * .55 * _s);
     canvas.drawPath(path, paint);
+  }
+
+  void _drawGrace(Canvas canvas, NotationEvent event, double x, Paint ink) {
+    final pitch = event.gracePitch!;
+    final selected = selectedGrace && event.eventId == selectedEvent?.eventId;
+    final y = _pitchY(
+      selected && previewPitch != null ? previewPitch! : pitch,
+      event.staff,
+    );
+    final color = selected ? const Color(0xff1a8171) : const Color(0xff252c2a);
+    final top = event.staff == Staff.treble ? _trebleTop : _bassTop;
+    for (var ledger = top - _s; ledger >= y - 0.1; ledger -= _s) {
+      canvas.drawLine(Offset(x - .2 * _s, ledger), Offset(x + _s, ledger), ink);
+    }
+    for (var ledger = top + 5 * _s; ledger <= y + 0.1; ledger += _s) {
+      canvas.drawLine(Offset(x - .2 * _s, ledger), Offset(x + _s, ledger), ink);
+    }
+    if (selected) {
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(x + .4 * _s, y),
+          width: 1.6 * _s,
+          height: 1.2 * _s,
+        ),
+        Paint()..color = const Color(0x331a8171),
+      );
+    }
+    _glyph(canvas, '\uE0A4', x, y, color: color, size: 2.6 * _s);
+    final accidental = switch (pitch.accidental) {
+      Accidental.none => null,
+      Accidental.sharp => '\uE262',
+      Accidental.flat => '\uE260',
+      Accidental.natural => '\uE261',
+    };
+    if (accidental != null) {
+      _glyph(canvas, accidental, x - _s, y, color: color, size: 2.6 * _s);
+    }
+    final stemX = x + .75 * _s;
+    final stemEnd = y - 2.3 * _s;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(stemX, y), Offset(stemX, stemEnd), paint);
+    _glyph(canvas, '\uE240', stemX, stemEnd, color: color, size: 2.6 * _s);
+    canvas.drawLine(
+      Offset(stemX - .45 * _s, stemEnd + 1.4 * _s),
+      Offset(stemX + .7 * _s, stemEnd + .5 * _s),
+      paint,
+    );
   }
 
   void _drawTuplet(
@@ -1075,7 +1152,9 @@ class ScorePainter extends CustomPainter {
   }) {
     final top = event.staff == Staff.treble ? _trebleTop : _bassTop;
     final selected =
-        event.eventId != null && event.eventId == selectedEvent?.eventId;
+        !selectedGrace &&
+        event.eventId != null &&
+        event.eventId == selectedEvent?.eventId;
     final color = _eventColor(event, preview: preview, playing: playing);
     final duration = event.durationTicks;
     final base = baseDuration(duration, tuplet: event.tuplet);
@@ -1235,6 +1314,7 @@ class ScorePainter extends CustomPainter {
   bool shouldRepaint(covariant ScorePainter oldDelegate) =>
       score != oldDelegate.score ||
       selectedEvent != oldDelegate.selectedEvent ||
+      selectedGrace != oldDelegate.selectedGrace ||
       selectedPitch != oldDelegate.selectedPitch ||
       selectedMeasure != oldDelegate.selectedMeasure ||
       cursorTick != oldDelegate.cursorTick ||

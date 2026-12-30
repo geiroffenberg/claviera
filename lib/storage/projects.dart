@@ -48,6 +48,11 @@ class ProjectCodec {
     final hasSectionMarkers = project.editor.sectionMarkers.isNotEmpty;
     final hasPedals = project.editor.pedals.isNotEmpty;
     final hasComposer = project.editor.composer.isNotEmpty;
+    final hasGrace = Voice.values.any(
+      (voice) => project.editor
+          .storedEventsFor(voice)
+          .any((event) => event.gracePitch != null),
+    );
     final writeTies =
         hasTies ||
         hasTuplets ||
@@ -55,9 +60,12 @@ class ProjectCodec {
         hasRepeatCounts ||
         hasSectionMarkers ||
         hasPedals ||
-        hasComposer;
+        hasComposer ||
+        hasGrace;
     return jsonEncode({
-      'version': hasComposer
+      'version': hasGrace
+          ? 17
+          : hasComposer
           ? 16
           : hasPedals
           ? 15
@@ -198,6 +206,12 @@ class ProjectCodec {
                     for (final mark in Articulation.values)
                       if (event.articulations.contains(mark)) mark.name,
                   ],
+                if (event.gracePitch case final grace?)
+                  'grace': {
+                    'step': grace.diatonicStep,
+                    'midi': grace.midiNote,
+                    'accidental': grace.accidental.name,
+                  },
                 'pitches': [
                   for (final pitch in event.pitches)
                     {
@@ -232,16 +246,20 @@ class ProjectCodec {
     }
 
     final version = raw['version'];
-    if (version is! int || version < 1 || version > 16) {
+    if (version is! int || version < 1 || version > 17) {
       throw const FormatException('Unsupported project version.');
     }
     final name = raw['name'];
     if (name is! String || name.trim().isEmpty || name.length > 100) {
       throw const FormatException('Invalid project name.');
     }
-    final composer = version >= 16 ? raw['composer'] : '';
+    final composer =
+        version == 16 || (version > 16 && raw.containsKey('composer'))
+        ? raw['composer']
+        : '';
     if (composer is! String ||
-        (version >= 16 && composer.trim().isEmpty) ||
+        ((version == 16 || (version > 16 && raw.containsKey('composer'))) &&
+            composer.trim().isEmpty) ||
         !ScoreEditor.isValidComposer(composer)) {
       throw const FormatException('Invalid composer name.');
     }
@@ -552,6 +570,25 @@ class ProjectCodec {
           Pitch(diatonicStep: step, midiNote: midi, accidental: accidental),
         );
       }
+      Pitch? grace;
+      if (item.containsKey('grace')) {
+        final rawGrace = item['grace'];
+        if (version < 17 ||
+            rawGrace is! Map<String, dynamic> ||
+            pitches.isEmpty ||
+            tieFromPrevious) {
+          throw const FormatException('Invalid grace note.');
+        }
+        grace = Pitch(
+          diatonicStep: number(rawGrace, 'step', 0, 67),
+          midiNote: number(rawGrace, 'midi', 0, 127),
+          accidental: enumValue(
+            Accidental.values,
+            rawGrace['accidental'],
+            'accidental',
+          ),
+        );
+      }
       final articulations = <Articulation>{};
       if (version >= 7 && item.containsKey('articulations')) {
         final marks = item['articulations'];
@@ -587,6 +624,7 @@ class ProjectCodec {
           tieToNext: tieToNext,
           articulations: articulations,
           tuplet: tuplet,
+          gracePitch: grace,
         ),
       );
     }

@@ -153,6 +153,12 @@ extracted or shared; it is not strong protection against payment bypass.
   rest. To add a chord pitch, select a note, switch to Write mode, enable Chord
   Stack, and enter a pitch. Switch Chord Stack off to append again.
 - Undo is on the right rail; Redo is in the menu.
+- Select a note or chord and choose **Add grace note** in **Articulations**
+  (Pro). The slashed grace note is selected in Edit mode; drag it vertically
+  or use the accidental buttons to change its pitch. Tap it to select it again
+  or use Delete to remove it without deleting the main note. One grace note
+  is supported per note attack. It is saved and included in PDF and MusicXML,
+  but is visual only in the app and does not sound in playback or MIDI.
 - Select or enter a note, then use **Articulations** below Chord Stack to
   toggle staccato, staccatissimo, tenuto, portato, accent and marcato.
   Portato combines staccato and tenuto; a chord's marks apply to the whole

@@ -63,6 +63,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   int revealRevision = 0;
   bool replaceSelectedRest = false;
   int pitchIndex = 0;
+  bool selectedGrace = false;
+  bool selectedContinuation = false;
   Pitch? preview;
   Staff? previewStaff;
   Offset? gestureStart;
@@ -553,6 +555,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       projectName = value.name;
       projectId = id;
       selectedId = null;
+      selectedGrace = false;
       selectedMeasure = 0;
       pitchIndex = 0;
       replaceSelectedRest = false;
@@ -1599,6 +1602,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       }
       if (action != 'copy') {
         selectedId = null;
+        selectedGrace = false;
         pitchIndex = 0;
         replaceSelectedRest = false;
       }
@@ -1715,6 +1719,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         editor.pasteVoices(measure, clipboard, voices);
       }
       selectedId = null;
+      selectedGrace = false;
       pitchIndex = 0;
       replaceSelectedRest = false;
     });
@@ -1852,33 +1857,43 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     }
   }
 
-  void _select(int? id, {int pitch = 0, int? measure}) => setState(() {
-    selectedId = id;
-    pitchIndex = pitch;
-    final event = editor.eventById(id);
-    if (measure != null) {
-      selectedMeasure = measure;
-    } else if (event != null) {
-      selectedMeasure = editor.measureAtTick(event.start);
-    }
-    replaceSelectedRest = event?.isRest ?? false;
-    if (event != null) {
-      final notation = notationForDuration(
-        event.duration,
-        tuplet: event.tuplet,
-      );
-      if (notation != null) {
-        noteValue = notation.value;
-        dots = notation.dots;
-      }
-    }
-  });
+  void _select(
+    int? id, {
+    int pitch = 0,
+    int? measure,
+    bool grace = false,
+    bool continuation = false,
+  }) =>
+      setState(() {
+        selectedId = id;
+        pitchIndex = pitch;
+        selectedGrace = grace;
+        selectedContinuation = continuation;
+        final event = editor.eventById(id);
+        if (measure != null) {
+          selectedMeasure = measure;
+        } else if (event != null) {
+          selectedMeasure = editor.measureAtTick(event.start);
+        }
+        replaceSelectedRest = event?.isRest ?? false;
+        if (event != null) {
+          final notation = notationForDuration(
+            event.duration,
+            tuplet: event.tuplet,
+          );
+          if (notation != null) {
+            noteValue = notation.value;
+            dots = notation.dots;
+          }
+        }
+      });
 
   void _selectMeasure(int measure, {bool reveal = false}) => setState(() {
     piano.stop();
     selectedMeasure = measure;
     if (reveal) revealRevision++;
     selectedId = null;
+    selectedGrace = false;
     pitchIndex = 0;
     replaceSelectedRest = false;
     preview = null;
@@ -1996,6 +2011,58 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                                   _showProUpgrade();
                                 } else {
                                   toggle(mark);
+                                }
+                              },
+                            ),
+                          ),
+                        if (!event.isRest &&
+                            !event.tieFromPrevious &&
+                            !selectedContinuation)
+                          SizedBox(
+                            width: (constraints.maxWidth - 8) / 2,
+                            child: ActionChip(
+                              label: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: event.gracePitch == null
+                                          ? 'Add grace note'
+                                          : 'Select grace note',
+                                    ),
+                                    if (!proUnlocked)
+                                      const WidgetSpan(
+                                        alignment: PlaceholderAlignment.middle,
+                                        child: Icon(
+                                          Icons.lock_outline,
+                                          size: 13,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                              onPressed: () {
+                                if (!proUnlocked) {
+                                  _showProUpgrade();
+                                  return;
+                                }
+                                if (event.gracePitch == null) {
+                                  _perform(
+                                    () => editor.setGracePitch(
+                                      id,
+                                      event.pitches[pitchIndex],
+                                    ),
+                                  );
+                                }
+                                if (editor.eventById(id)?.gracePitch != null) {
+                                  setState(() {
+                                    mode = WorkspaceMode.edit;
+                                    selectedGrace = true;
+                                    tieArmed = false;
+                                  });
+                                  Navigator.pop(context);
                                 }
                               },
                             ),
@@ -2353,6 +2420,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     piano.stop();
     voice = value;
     selectedId = null;
+    selectedGrace = false;
     replaceSelectedRest = false;
     pitchIndex = 0;
     preview = null;
@@ -2410,6 +2478,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
 
   void _startGesture(Offset position, Score score) {
     gestureStart = position;
+    if (mode == WorkspaceMode.edit) {
+      for (var m = 0; m < score.measures.length; m++) {
+        for (final event in score.measures[m].events) {
+          final pitch = event.gracePitch;
+          if (pitch == null || event.voice != voice) continue;
+          final x = ScorePainter.graceXFor(score, m, event, 10);
+          if ((position.dx - (x + 4)).abs() < 12 &&
+              (position.dy - ScorePainter.pitchY(pitch, event.staff, 10))
+                      .abs() <
+                  10) {
+            _select(event.eventId, measure: m, grace: true);
+            return;
+          }
+        }
+      }
+    }
     final eventHit = mode == WorkspaceMode.edit
         ? _hitEvent(score, position)
         : null;
@@ -2480,6 +2564,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           hit.eventId,
           pitch: event == null ? 0 : _nearestPitch(event, position.dy),
           measure: score.measures.indexWhere((m) => m.events.contains(hit)),
+          continuation: hit.tieFromPrevious,
         );
       } else {
         if (position.dy >= 50 && position.dy < 300) {
@@ -2527,10 +2612,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       setState(
         () => preview = ScorePainter.pitchAt(position.dy, previewStaff!, 10),
       );
-      _previewPitch(
-        preview!,
-        accidental: selected!.pitches[pitchIndex].accidental,
-      );
+      if (!selectedGrace) {
+        _previewPitch(
+          preview!,
+          accidental: selected!.pitches[pitchIndex].accidental,
+        );
+      }
     }
   }
 
@@ -2599,12 +2686,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         return;
       }
       if (moved && selected != null && !selected!.isRest) {
-        final accidental = selected!.pitches[pitchIndex].accidental;
-        final midi = soundingMidi(
-          pitch.diatonicStep,
-          accidental,
-          editor.keyAt(editor.measureAtTick(selected!.start)),
-        );
+        final accidental = selectedGrace
+            ? selected!.gracePitch!.accidental
+            : selected!.pitches[pitchIndex].accidental;
+        final midi = selectedGrace
+            ? editor.previewMidi(
+                pitch.diatonicStep,
+                accidental,
+                selected!.staff,
+                selected!.start,
+              )
+            : soundingMidi(
+                pitch.diatonicStep,
+                accidental,
+                editor.keyAt(editor.measureAtTick(selected!.start)),
+              );
         if (midi < 0 || midi > 127) {
           _perform(
             () => throw const EditException(
@@ -2612,17 +2708,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
             ),
           );
         } else {
-          _perform(
-            () => editor.changePitch(
-              selectedId!,
-              pitchIndex,
-              Pitch(
-                diatonicStep: pitch.diatonicStep,
-                midiNote: midi,
-                accidental: accidental,
-              ),
-            ),
-          );
+          _perform(() {
+            final updated = Pitch(
+              diatonicStep: pitch.diatonicStep,
+              midiNote: midi,
+              accidental: accidental,
+            );
+            if (selectedGrace) {
+              editor.setGracePitch(selectedId!, updated);
+            } else {
+              editor.changePitch(selectedId!, pitchIndex, updated);
+            }
+          });
         }
       }
       return;
@@ -2701,6 +2798,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         replaceSelectedRest = false;
         pitchIndex = 0;
       }
+      selectedContinuation = false;
     });
   }
 
@@ -2761,7 +2859,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       );
       return;
     }
-    final old = event.pitches[pitchIndex];
+    final old = selectedGrace ? event.gracePitch! : event.pitches[pitchIndex];
     const semitones = [0, 2, 4, 5, 7, 9, 11];
     final natural =
         12 + old.diatonicStep ~/ 7 * 12 + semitones[old.diatonicStep % 7];
@@ -2780,17 +2878,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       );
       return;
     }
-    _perform(
-      () => editor.changePitch(
-        event.id,
-        pitchIndex,
-        Pitch(
-          diatonicStep: old.diatonicStep,
-          midiNote: midi,
-          accidental: accidental,
-        ),
-      ),
-    );
+    _perform(() {
+      final updated = Pitch(
+        diatonicStep: old.diatonicStep,
+        midiNote: midi,
+        accidental: accidental,
+      );
+      if (selectedGrace) {
+        editor.setGracePitch(event.id, updated);
+      } else {
+        editor.changePitch(event.id, pitchIndex, updated);
+      }
+    });
   }
 
   @override
@@ -2817,7 +2916,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                       (chordStack && !event.isRest))
               ? event.start
               : editor.nextTick(voice, measure: selectedMeasure))
-        : (preview != null ? event?.start : null);
+        : (!selectedGrace && preview != null ? event?.start : null);
 
     return PopScope(
       canPop:
@@ -2870,6 +2969,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                               mode = mode == WorkspaceMode.write
                                   ? WorkspaceMode.edit
                                   : WorkspaceMode.write;
+                              selectedGrace = false;
                               tieArmed = false;
                               preview = null;
                             }),
@@ -2888,7 +2988,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                           _button(
                             'Dynamics',
                             Icons.graphic_eq,
-                            event == null
+                            event == null || selectedGrace
                                 ? null
                                 : () => _dynamicPalette(event.start),
                           ),
@@ -2897,7 +2997,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                           _textButton(
                             dots == 2 ? '\u2022 \u2022' : '\u2022',
                             'Dot',
-                            noteValue.maxDots == 0
+                            noteValue.maxDots == 0 || selectedGrace
                                 ? null
                                 : () => _changeDuration(
                                     noteValue,
@@ -2935,7 +3035,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                                 : 'Tie to previous note',
                             const TieIcon(),
                             mode == WorkspaceMode.edit
-                                ? event == null || event.isRest
+                                ? event == null || event.isRest || selectedGrace
                                       ? null
                                       : _toggleTie
                                 : rest || chordStack
@@ -2965,16 +3065,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                           _glyphButton(
                             'Chord stack',
                             const ChordStackIcon(),
-                            () => setState(() {
-                              chordStack = !chordStack;
-                              tieArmed = false;
-                            }),
+                            selectedGrace
+                                ? null
+                                : () => setState(() {
+                                    chordStack = !chordStack;
+                                    tieArmed = false;
+                                  }),
                             selected: chordStack,
                           ),
                           _textButton(
                             '\uE4B0',
                             'Articulations',
-                            event == null
+                            event == null || selectedGrace
                                 ? null
                                 : () => _articulationPalette(event.id),
                             selected:
@@ -3181,6 +3283,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                                   selectedPitch: pitchIndex,
                                   selectedMeasure:
                                       playbackFrame?.measure ?? selectedMeasure,
+                                  selectedGrace: selectedGrace,
                                   revealRevision: revealRevision,
                                   cursorTick: playing ? null : cursor,
                                   playingSegments:
@@ -3230,14 +3333,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                           _button(
                             'Higher chord note',
                             Icons.keyboard_arrow_up,
-                            above == null
+                            above == null || selectedGrace
                                 ? null
                                 : () => setState(() => pitchIndex = above),
                           ),
                           _button(
                             'Lower chord note',
                             Icons.keyboard_arrow_down,
-                            below == null
+                            below == null || selectedGrace
                                 ? null
                                 : () => setState(() => pitchIndex = below),
                           ),
@@ -3252,6 +3355,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                                       editor.measureCount - 1,
                                     );
                                     selectedId = null;
+                                    selectedGrace = false;
                                     pitchIndex = 0;
                                   })
                                 : null,
@@ -3261,13 +3365,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                             Icons.delete_outline,
                             mode == WorkspaceMode.edit && event != null
                                 ? () => _perform(() {
-                                    editor.delete(
-                                      event.id,
-                                      pitchIndex: pitchIndex,
-                                    );
+                                    if (selectedGrace) {
+                                      editor.setGracePitch(event.id, null);
+                                      selectedGrace = false;
+                                    } else {
+                                      editor.delete(
+                                        event.id,
+                                        pitchIndex: pitchIndex,
+                                      );
+                                    }
                                     pitchIndex = 0;
                                     if (editor.eventById(event.id) == null) {
                                       selectedId = null;
+                                      selectedGrace = false;
                                     }
                                   })
                                 : null,
@@ -3309,6 +3419,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                                   editor.measureCount - 1,
                                 );
                                 selectedId = null;
+                                selectedGrace = false;
                                 pitchIndex = 0;
                               }),
                             ),
@@ -3419,7 +3530,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     return _textButton(
       (rest ? rests : notes)[value.index],
       '${value.name} ${rest ? 'rest' : 'note'}',
-      () => _changeDuration(value, dots.clamp(0, value.maxDots)),
+      selectedGrace
+          ? null
+          : () => _changeDuration(value, dots.clamp(0, value.maxDots)),
       selected: value == noteValue,
       music: true,
     );

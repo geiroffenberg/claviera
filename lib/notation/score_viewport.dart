@@ -11,6 +11,7 @@ class ScoreViewport extends StatefulWidget {
     required this.selectedEvent,
     required this.selectedPitch,
     this.selectedMeasure,
+    this.selectedGrace = false,
     this.revealRevision = 0,
     this.cursorTick,
     this.playingSegments = const {},
@@ -29,6 +30,7 @@ class ScoreViewport extends StatefulWidget {
   final NotationEvent? selectedEvent;
   final int selectedPitch;
   final int? selectedMeasure;
+  final bool selectedGrace;
   final int revealRevision;
   final int? cursorTick;
   final Set<PlaybackSegment> playingSegments;
@@ -203,6 +205,7 @@ class _ScoreViewportState extends State<ScoreViewport> {
                       selectedEvent: widget.selectedEvent,
                       selectedPitch: widget.selectedPitch,
                       selectedMeasure: widget.selectedMeasure,
+                      selectedGrace: widget.selectedGrace,
                       cursorTick: widget.cursorTick,
                       playingSegments: widget.playingSegments,
                       playingPitches: widget.playingPitches,

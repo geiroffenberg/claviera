@@ -23,6 +23,7 @@ class VoiceEvent {
     this.tieFromPrevious = false,
     this.tieToNext = false,
     this.tuplet,
+    this.gracePitch,
   }) : pitches = List.unmodifiable(pitches),
        articulations = Set.unmodifiable(articulations);
 
@@ -37,6 +38,7 @@ class VoiceEvent {
   final bool tieFromPrevious;
   final bool tieToNext;
   final Tuplet? tuplet;
+  final Pitch? gracePitch;
   bool get isRest => pitches.isEmpty;
   int get end => start + duration;
 
@@ -50,6 +52,8 @@ class VoiceEvent {
     Set<Articulation>? articulations,
     bool? tieFromPrevious,
     bool? tieToNext,
+    Pitch? gracePitch,
+    bool removeGrace = false,
   }) => VoiceEvent(
     id: id,
     start: start ?? this.start,
@@ -62,6 +66,7 @@ class VoiceEvent {
     tieFromPrevious: tieFromPrevious ?? this.tieFromPrevious,
     tieToNext: tieToNext ?? this.tieToNext,
     tuplet: tuplet,
+    gracePitch: removeGrace ? null : gracePitch ?? this.gracePitch,
   );
 }
 
@@ -228,6 +233,12 @@ class ScoreEditor {
         if (!validArticulations(event.articulations, isRest: event.isRest)) {
           throw ArgumentError('Invalid note articulations.');
         }
+        if (event.gracePitch != null &&
+            (event.isRest ||
+                event.tieFromPrevious ||
+                !_validGracePitch(event.gracePitch!))) {
+          throw ArgumentError('Invalid grace note.');
+        }
         _events.add(
           VoiceEvent(
             id: _nextId++,
@@ -240,6 +251,7 @@ class ScoreEditor {
             tieFromPrevious: event.tieFromPrevious,
             tieToNext: event.tieToNext,
             tuplet: event.tuplet,
+            gracePitch: event.gracePitch,
           ),
         );
       }
@@ -290,6 +302,15 @@ class ScoreEditor {
             (rune >= 0x10000 && rune <= 0x10ffff),
       );
   String get composer => _composer;
+  static bool _validGracePitch(Pitch pitch) {
+    if (pitch.diatonicStep < 0 || pitch.diatonicStep > 67) return false;
+    final natural = soundingMidi(pitch.diatonicStep, Accidental.natural, 0);
+    final alteration = pitch.midiNote - natural;
+    if (alteration < -1 || alteration > 1) return false;
+    return pitch.accidental == Accidental.none ||
+        pitch.midiNote == soundingMidi(pitch.diatonicStep, pitch.accidental, 0);
+  }
+
   Map<int, int> _tempos;
   Map<int, TimeSignature> _times;
   Map<int, int> _keys;
@@ -897,7 +918,30 @@ class ScoreEditor {
         );
       }
       desired[event.id] = sounding;
-      moved[event.id] = event.copyWith(pitches: pitches);
+      final grace = event.gracePitch;
+      Pitch? movedGrace;
+      if (grace != null) {
+        final alteration =
+            grace.midiNote -
+            soundingMidi(grace.diatonicStep, Accidental.natural, 0);
+        final step = grace.diatonicStep + steps;
+        if (step < 0 || step > 67 || alteration.abs() > 1) {
+          throw const EditException(
+            'The notes would go outside the piano range.',
+          );
+        }
+        final midi = soundingMidi(step, Accidental.natural, 0) + alteration;
+        if (midi < 21 || midi > 108) {
+          throw const EditException(
+            'The notes would go outside the piano range.',
+          );
+        }
+        movedGrace = _spellGrace(step, midi, key);
+      }
+      moved[event.id] = event.copyWith(
+        pitches: pitches,
+        gracePitch: movedGrace,
+      );
     }
     _commit(() {
       for (final event in moving) {
@@ -977,6 +1021,26 @@ class ScoreEditor {
     return shift;
   }
 
+  Pitch _spellGrace(int target, int midi, int key) {
+    for (final step in [target, target + 1, target - 1]) {
+      if (step < 0 || step > 67) continue;
+      final alteration = midi - soundingMidi(step, Accidental.natural, 0);
+      if (alteration.abs() > 1) continue;
+      return Pitch(
+        diatonicStep: step,
+        midiNote: midi,
+        accidental: alteration == keyAlteration(key, step)
+            ? Accidental.none
+            : switch (alteration) {
+                -1 => Accidental.flat,
+                1 => Accidental.sharp,
+                _ => Accidental.natural,
+              },
+      );
+    }
+    throw const EditException('The grace note could not be respelled.');
+  }
+
   (Map<VoiceEvent, VoiceEvent>, Map<int, List<int>>) _transposedEvents(
     Iterable<VoiceEvent> events,
     int semitones,
@@ -1024,7 +1088,18 @@ class ScoreEditor {
         sounding.add(midi);
       }
       desired[event.id] = sounding;
-      moved[event] = event.copyWith(pitches: pitches);
+      final grace = event.gracePitch;
+      Pitch? movedGrace;
+      if (grace != null) {
+        final midi = grace.midiNote + semitones;
+        if (midi < 21 || midi > 108) {
+          throw const EditException(
+            'The notes would go outside the piano range.',
+          );
+        }
+        movedGrace = _spellGrace(grace.diatonicStep + shift, midi, key);
+      }
+      moved[event] = event.copyWith(pitches: pitches, gracePitch: movedGrace);
     }
     return (moved, desired);
   }
@@ -1407,6 +1482,13 @@ class ScoreEditor {
               tieFromPrevious: event.tieFromPrevious,
               tieToNext: event.tieToNext,
               tuplet: tuplet,
+              gracePitch: event.gracePitch == null
+                  ? null
+                  : _spellGrace(
+                      event.gracePitch!.diatonicStep,
+                      event.gracePitch!.midiNote,
+                      key,
+                    ),
             ),
           );
           if (pitches.isNotEmpty) desired[id] = sounding;
@@ -1552,6 +1634,7 @@ class ScoreEditor {
             pitches: event.pitches,
             articulations: event.articulations,
             tuplet: event.tuplet,
+            gracePitch: event.gracePitch,
           ),
       ];
       _dynamics = {
@@ -1818,7 +1901,32 @@ class ScoreEditor {
         );
       }
       final start = newStarts[measure] + event.start - oldStarts[measure];
-      updated.add(event.copyWith(start: start, pitches: pitches));
+      final grace = event.gracePitch;
+      var updatedGrace = grace;
+      if (grace != null && newKeys[measure] != keyAt(measure)) {
+        final midi = soundingMidi(
+          grace.diatonicStep,
+          grace.accidental,
+          newKeys[measure],
+        );
+        if (midi < 0 || midi > 127) {
+          throw const EditException(
+            'The key would put a note outside the MIDI range.',
+          );
+        }
+        updatedGrace = Pitch(
+          diatonicStep: grace.diatonicStep,
+          midiNote: midi,
+          accidental: grace.accidental,
+        );
+      }
+      updated.add(
+        event.copyWith(
+          start: start,
+          pitches: pitches,
+          gracePitch: updatedGrace,
+        ),
+      );
     }
     _commit(() {
       _beats = beats;
@@ -2246,6 +2354,11 @@ class ScoreEditor {
       });
       return;
     }
+    if (event.gracePitch != null) {
+      throw const EditException(
+        'Remove the grace note before tying this note.',
+      );
+    }
     _requireTieable(
       previous,
       voice: event.voice,
@@ -2303,6 +2416,23 @@ class ScoreEditor {
       final pitches = List<Pitch>.of(event.pitches)..[index] = pitch;
       _replace(event, event.copyWith(pitches: pitches));
     });
+  }
+
+  void setGracePitch(int id, Pitch? pitch) {
+    final event = _storedEventById(id);
+    if (event == null || event.isRest || event.tieFromPrevious) {
+      throw const EditException('Select a note attack for the grace note.');
+    }
+    if (pitch != null && !_validGracePitch(pitch)) {
+      throw const EditException('Invalid grace-note pitch.');
+    }
+    if (pitch == null && event.gracePitch == null) return;
+    _commit(
+      () => _replace(
+        event,
+        event.copyWith(gracePitch: pitch, removeGrace: pitch == null),
+      ),
+    );
   }
 
   void resize(int id, int duration) {
@@ -2404,12 +2534,110 @@ class ScoreEditor {
           editable,
           editable.copyWith(
             pitches: [],
+            removeGrace: true,
             generatedRest: tuplet == null,
             articulations: {},
           ),
         );
       }
     });
+  }
+
+  void _engraveGraceAccidentals(List<List<NotationEvent>> measures) {
+    var key = _key;
+    for (var measure = 0; measure < measures.length; measure++) {
+      key = _keys[measure] ?? key;
+      if (!measures[measure].any((event) => event.gracePitch != null)) {
+        continue;
+      }
+      final events = measures[measure]
+        ..sort((a, b) {
+          final time = a.startTick.compareTo(b.startTick);
+          return time != 0 ? time : a.voice.index.compareTo(b.voice.index);
+        });
+      final carried = <(Staff, int), int?>{};
+      int alteration(Pitch pitch) =>
+          pitch.midiNote -
+          soundingMidi(pitch.diatonicStep, Accidental.natural, 0);
+      Pitch explicit(Pitch pitch) => Pitch(
+        diatonicStep: pitch.diatonicStep,
+        midiNote: pitch.midiNote,
+        accidental: switch (alteration(pitch)) {
+          -1 => Accidental.flat,
+          0 => Accidental.natural,
+          1 => Accidental.sharp,
+          _ => throw const EditException(
+            'A grace-related accidental cannot be represented.',
+          ),
+        },
+      );
+      for (var first = 0; first < events.length;) {
+        var end = first + 1;
+        while (end < events.length &&
+            events[end].startTick == events[first].startTick) {
+          end++;
+        }
+        final gracePitches = <int, Pitch>{};
+        for (var i = first; i < end; i++) {
+          final grace = events[i].gracePitch;
+          if (grace == null) continue;
+          final position = (events[i].staff, grace.diatonicStep);
+          final expected = carried.containsKey(position)
+              ? carried[position]
+              : keyAlteration(key, grace.diatonicStep);
+          final written =
+              grace.accidental == Accidental.none &&
+                  alteration(grace) != expected
+              ? explicit(grace)
+              : grace;
+          gracePitches[i] = written;
+          if (written.accidental != Accidental.none) {
+            carried[position] = alteration(written);
+          }
+        }
+        final changes = <(Staff, int), Set<int>>{};
+        for (var i = first; i < end; i++) {
+          final event = events[i];
+          final pitches = <Pitch>[];
+          for (final pitch in event.pitches) {
+            final position = (event.staff, pitch.diatonicStep);
+            final expected = carried.containsKey(position)
+                ? carried[position]
+                : keyAlteration(key, pitch.diatonicStep);
+            final written =
+                !event.tieFromPrevious &&
+                    pitch.accidental == Accidental.none &&
+                    alteration(pitch) != expected
+                ? explicit(pitch)
+                : pitch;
+            pitches.add(written);
+            if (!event.tieFromPrevious &&
+                written.accidental != Accidental.none) {
+              changes.putIfAbsent(position, () => {}).add(alteration(written));
+            }
+          }
+          events[i] = NotationEvent(
+            startTick: event.startTick,
+            durationTicks: event.durationTicks,
+            voice: event.voice,
+            staff: event.staff,
+            pitches: pitches,
+            eventId: event.eventId,
+            tieFromPrevious: event.tieFromPrevious,
+            tieToNext: event.tieToNext,
+            articulations: event.articulations,
+            tuplet: event.tuplet,
+            gracePitch: gracePitches[i],
+          );
+        }
+        for (final entry in changes.entries) {
+          carried[entry.key] = entry.value.length == 1
+              ? entry.value.single
+              : null;
+        }
+        first = end;
+      }
+    }
   }
 
   Score get score {
@@ -2436,6 +2664,7 @@ class ScoreEditor {
             pitches: event.pitches,
             eventId: event.id,
             tuplet: event.tuplet,
+            gracePitch: position == event.start ? event.gracePitch : null,
             tieFromPrevious:
                 !event.isRest &&
                 (position > event.start ||
@@ -2457,6 +2686,9 @@ class ScoreEditor {
         position += part;
         remaining -= part;
       }
+    }
+    if (_events.any((event) => event.gracePitch != null)) {
+      _engraveGraceAccidentals(measures);
     }
     return Score(
       title: _source.title,

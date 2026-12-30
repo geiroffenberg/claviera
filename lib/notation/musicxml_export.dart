@@ -47,6 +47,32 @@ class MusicXmlExport {
 
     final tupletEdges = <NotationEvent, String>{};
 
+    void graceNote(NotationEvent event, Pitch pitch) {
+      final step = pitch.diatonicStep;
+      final alter = pitch.midiNote - soundingMidi(step, Accidental.natural, 0);
+      xml.element(
+        'note',
+        nest: () {
+          xml.element('grace', attributes: {'slash': 'yes'});
+          xml.element(
+            'pitch',
+            nest: () {
+              text('step', const ['C', 'D', 'E', 'F', 'G', 'A', 'B'][step % 7]);
+              if (alter != 0) text('alter', alter);
+              text('octave', step ~/ 7);
+            },
+          );
+          text('voice', event.voice.index + 1);
+          text('type', 'eighth');
+          if (pitch.accidental != Accidental.none) {
+            text('accidental', pitch.accidental.name);
+          }
+          text('stem', 'up');
+          text('staff', event.staff == Staff.treble ? 1 : 2);
+        },
+      );
+    }
+
     void note(
       NotationEvent event,
       Pitch? pitch,
@@ -481,6 +507,9 @@ class MusicXmlExport {
                       if (event.isRest) {
                         note(event, null, false, null);
                       } else {
+                        if (event.gracePitch != null) {
+                          graceNote(event, event.gracePitch!);
+                        }
                         final arpeggio = event.tieFromPrevious
                             ? null
                             : measure.arpeggios[event.startTick];

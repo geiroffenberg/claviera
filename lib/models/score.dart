@@ -230,6 +230,7 @@ class NotationEvent {
     this.tieToNext = false,
     this.articulations = const {},
     this.tuplet,
+    this.gracePitch,
   }) : assert(startTick >= 0),
        assert(durationTicks > 0);
 
@@ -245,6 +246,7 @@ class NotationEvent {
 
   /// [durationTicks] is already the sounding length; this only affects notation.
   final Tuplet? tuplet;
+  final Pitch? gracePitch;
 
   bool get isRest => pitches.isEmpty;
 }
