@@ -223,6 +223,16 @@ class MusicXmlExport {
       nest: () {
         xml.element('work', nest: () => text('work-title', title));
         text('movement-title', title);
+        if (score.composer.isNotEmpty) {
+          xml.element(
+            'identification',
+            nest: () => xml.element(
+              'creator',
+              attributes: {'type': 'composer'},
+              nest: score.composer,
+            ),
+          );
+        }
         xml.element(
           'part-list',
           nest: () => xml.element(
@@ -428,7 +438,7 @@ class MusicXmlExport {
                             'pedal',
                             attributes: {
                               'type': pedal.$2,
-                              'line': 'yes',
+                              'line': 'no',
                               'sign': 'yes',
                             },
                           ),

@@ -26,6 +26,127 @@ List<bool> secondOffsets(List<Pitch> pitches, {bool stemUp = true}) {
   return result;
 }
 
+class _SpacingColumn {
+  double left = 0;
+  double right = 0;
+  bool hasEvent = false;
+}
+
+class _MeasureSpacing {
+  _MeasureSpacing(Measure measure, int ticks) {
+    final columns = <int, _SpacingColumn>{
+      0: _SpacingColumn(),
+      ticks: _SpacingColumn(),
+    };
+    for (final event in measure.events) {
+      final column = columns.putIfAbsent(event.startTick, _SpacingColumn.new);
+      column.hasEvent = true;
+      if (event.isRest) {
+        final dots =
+            notationForDuration(
+              event.durationTicks,
+              tuplet: event.tuplet,
+            )?.dots ??
+            0;
+        column.right = math.max(
+          column.right,
+          dots == 0 ? 1.7 : 1.8 + dots * .6,
+        );
+      } else {
+        final up = stemPointsUp(event.voice);
+        final offsets = secondOffsets(event.pitches, stemUp: up);
+        final dots =
+            notationForDuration(
+              event.durationTicks,
+              tuplet: event.tuplet,
+            )?.dots ??
+            0;
+        for (var i = 0; i < event.pitches.length; i++) {
+          final head = offsets[i] ? (up ? 1.15 : -1.15) : 0.0;
+          final accidental =
+              !event.tieFromPrevious &&
+              event.pitches[i].accidental != Accidental.none;
+          column.left = math.max(column.left, (accidental ? 1.5 : 0) - head);
+          column.right = math.max(
+            column.right,
+            head + (dots == 0 ? 1.3 : 1.8 + dots * .6),
+          );
+        }
+      }
+    }
+    for (final tick in measure.arpeggios.keys) {
+      final column = columns[tick];
+      if (column != null && column.hasEvent) column.left += 1.2;
+    }
+    _ticks = columns.keys.toList()..sort();
+    _positions = <double>[];
+    var position = math.max(3.0, columns[0]!.left + .5);
+    _positions.add(position);
+    for (var i = 1; i < _ticks.length; i++) {
+      final previous = columns[_ticks[i - 1]]!;
+      final current = columns[_ticks[i]]!;
+      var distance = 23 * (_ticks[i] - _ticks[i - 1]) / ticks;
+      if (previous.hasEvent && current.hasEvent) {
+        distance = math.max(distance, previous.right + current.left + .5);
+      } else if (i == _ticks.length - 1 && previous.hasEvent) {
+        distance = math.max(
+          distance,
+          previous.right - (measure.repeatEnd ? .2 : 1),
+        );
+      }
+      position += distance;
+      if (current.hasEvent) position = math.max(position, current.left + .5);
+      _positions.add(position);
+    }
+    width = position + 2;
+  }
+
+  late final List<int> _ticks;
+  late final List<double> _positions;
+  late final double width;
+
+  double at(int tick) {
+    if (tick <= _ticks.first) return _positions.first;
+    if (tick >= _ticks.last) return _positions.last;
+    var low = 0;
+    var high = _ticks.length - 1;
+    while (high - low > 1) {
+      final middle = (low + high) ~/ 2;
+      if (_ticks[middle] <= tick) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    return _positions[low] +
+        (_positions[high] - _positions[low]) *
+            (tick - _ticks[low]) /
+            (_ticks[high] - _ticks[low]);
+  }
+}
+
+class _ScoreSpacing {
+  _ScoreSpacing(Score score) {
+    var time = TimeSignature(score.beatsPerMeasure, score.beatUnit);
+    var position = 13 + score.keySignature.abs() * .8;
+    for (var i = 0; i < score.measures.length; i++) {
+      final measure = score.measures[i];
+      time = measure.timeSignature ?? time;
+      bars.add(position);
+      final spacing = _MeasureSpacing(measure, time.ticks);
+      measures.add(spacing);
+      final signature = ScorePainter.signatureSpace(score, i);
+      signatures.add(signature);
+      position += spacing.width + signature;
+    }
+    bars.add(position);
+  }
+
+  final bars = <double>[];
+  final measures = <_MeasureSpacing>[];
+  final signatures = <double>[];
+}
+
 class ScorePainter extends CustomPainter {
   ScorePainter({
     required this.score,
@@ -71,6 +192,10 @@ class ScorePainter extends CustomPainter {
   double get _trebleTop => 8 * _s;
   double get _bassTop => 20 * _s;
 
+  static final _spacingCache = Expando<_ScoreSpacing>();
+  static _ScoreSpacing _spacing(Score score) =>
+      _spacingCache[score] ??= _ScoreSpacing(score);
+
   static double signatureSpace(Score score, int measure) {
     if (measure == 0) return score.measures[0].repeatStart ? 2 : 0;
     final bar = score.measures[measure];
@@ -91,20 +216,17 @@ class ScorePainter extends CustomPainter {
     return width;
   }
 
-  static double barX(Score score, int measure, double s) {
-    var x = startFor(score, s);
-    for (var i = 0; i < measure; i++) {
-      x += (28 + signatureSpace(score, i)) * s;
-    }
-    return x;
-  }
+  static double barX(Score score, int measure, double s) =>
+      _spacing(score).bars[measure] * s;
 
   static double eventXFor(Score score, int measure, int tick, double s) =>
       barX(score, measure, s) +
-      (signatureSpace(score, measure) +
-              3 +
-              tick / score.timeAt(measure).ticks * 23) *
+      (_spacing(score).signatures[measure] +
+              _spacing(score).measures[measure].at(tick)) *
           s;
+
+  static double measureWidth(Score score, int measure, double s) =>
+      barX(score, measure + 1, s) - barX(score, measure, s);
 
   static double startFor(Score score, double s) =>
       (13 + score.keySignature.abs() * .8) * s;
@@ -113,7 +235,10 @@ class ScorePainter extends CustomPainter {
       (score.pedals.isEmpty ? 2 : 3) * s;
   static double heightFor(double s) => 32 * s;
 
-  static double pedalBaseline(Score score, double s) {
+  static double pedalBaseline(double s) => 28 * s;
+
+  static double heightForScore(Score score, double s) {
+    if (score.pedals.isEmpty) return heightFor(s);
     var bottom = 32 * s;
     for (final measure in score.measures) {
       for (final event in measure.events) {
@@ -122,11 +247,8 @@ class ScorePainter extends CustomPainter {
         }
       }
     }
-    return bottom + 3 * s;
+    return bottom + 5 * s;
   }
-
-  static double heightForScore(Score score, double s) =>
-      score.pedals.isEmpty ? heightFor(s) : pedalBaseline(score, s) + 2 * s;
 
   static TextPainter _dynamicText(DynamicMark mark, double s) => TextPainter(
     text: TextSpan(
@@ -187,45 +309,28 @@ class ScorePainter extends CustomPainter {
     Score score,
     PedalSpan pedal,
     double s, {
-    double? baseline,
+    bool end = false,
   }) {
-    final total = score.measureStart(score.measures.length);
-    double xAt(int tick) {
-      if (tick >= total) return barX(score, score.measures.length, s);
-      final clamped = math.max(0, tick);
-      final measure = score.measureAtTick(clamped);
-      return eventXFor(
-        score,
-        measure,
-        clamped - score.measureStart(measure),
-        s,
-      );
-    }
-
-    final left = xAt(pedal.start);
-    final right = pedal.end == null ? left + 5 * s : xAt(pedal.end!);
-    final y = baseline ?? pedalBaseline(score, s);
+    final tick = end ? pedal.end : pedal.start;
+    if (tick == null) throw ArgumentError('The pedal has no end marking.');
+    final measure = score.measureAtTick(tick);
+    final x =
+        eventXFor(score, measure, tick - score.measureStart(measure), s) +
+        .6 * s;
+    final text = TextPainter(
+      text: TextSpan(
+        text: end ? '\uE655' : '\uE650',
+        style: TextStyle(fontFamily: 'Bravura', fontSize: 4 * s, height: 1),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
     return Rect.fromLTRB(
-      left - s,
-      y - 4 * s,
-      math.max(right + s, left + 5 * s),
-      y + 2 * s,
+      x - text.width / 2 - .3 * s,
+      25 * s,
+      x + text.width / 2 + .3 * s,
+      30 * s,
     );
   }
-
-  static double eventX(
-    int measure,
-    int tick,
-    int ticksPerMeasure,
-    double s, {
-    int keySignature = 0,
-  }) =>
-      (13 +
-          keySignature.abs() * .8 +
-          measure * 28 +
-          3 +
-          tick / ticksPerMeasure * 23) *
-      s;
 
   static Staff staffAt(double y, double s) =>
       y < 16 * s ? Staff.treble : Staff.bass;
@@ -344,7 +449,7 @@ class ScorePainter extends CustomPainter {
         Rect.fromLTWH(
           barX(score, selectedMeasure!, _s),
           _trebleTop - 3 * _s,
-          (28 + signatureSpace(score, selectedMeasure!)) * _s,
+          measureWidth(score, selectedMeasure!, _s),
           _bassTop - _trebleTop + 10 * _s,
         ),
         Paint()..color = const Color(0x0f1a8171),
@@ -515,7 +620,7 @@ class ScorePainter extends CustomPainter {
         }
         final note = score.measures[m].note;
         if (note.isNotEmpty) {
-          final barWidth = (28 + signatureSpace(score, m)) * _s - .8 * _s;
+          final barWidth = measureWidth(score, m, _s) - .8 * _s;
           final label = TextPainter(
             text: TextSpan(
               text: note,
@@ -547,6 +652,7 @@ class ScorePainter extends CustomPainter {
         }
       }
     }
+    _drawPedalSymbols(canvas);
     for (var m = 0; m < score.measures.length; m++) {
       if (m > 0) {
         final bar = score.measures[m];
@@ -745,55 +851,6 @@ class ScorePainter extends CustomPainter {
         );
       }
     }
-    final pedalY = score.pedals.isEmpty ? 0.0 : pedalBaseline(score, _s);
-    for (final pedal in score.pedals) {
-      if (pedal.start >= totalTicks || (pedal.end != null && pedal.end! < 0)) {
-        continue;
-      }
-      double xAt(int tick) {
-        if (tick >= totalTicks) return barX(score, score.measures.length, _s);
-        final clamped = math.max(0, tick);
-        final measure = score.measureAtTick(clamped);
-        return eventXFor(
-          score,
-          measure,
-          clamped - score.measureStart(measure),
-          _s,
-        );
-      }
-
-      final left = xAt(pedal.start);
-      final right = pedal.end == null ? left : xAt(pedal.end!);
-      final color = pedal.end == null
-          ? const Color(0xffc63838)
-          : const Color(0xff252c2a);
-      final startWidth = pedal.start >= 0
-          ? _glyph(canvas, '\uE650', left, pedalY, color: color)
-          : 0.0;
-      if (pedal.end != null) {
-        final endWidth = pedal.end! < totalTicks
-            ? _glyph(
-                canvas,
-                '\uE655',
-                right,
-                pedalY,
-                color: color,
-                centered: true,
-              )
-            : 0.0;
-        final lineStart = left + startWidth + (startWidth > 0 ? .3 * _s : 0);
-        final lineEnd = right - endWidth / 2 - (endWidth > 0 ? .3 * _s : 0);
-        if (lineEnd > lineStart) {
-          canvas.drawLine(
-            Offset(lineStart, pedalY - .5 * _s),
-            Offset(lineEnd, pedalY - .5 * _s),
-            Paint()
-              ..color = color
-              ..strokeWidth = 1.2,
-          );
-        }
-      }
-    }
     if (cursorTick != null) {
       final measure = score.measureAtTick(cursorTick!);
       final tick = cursorTick! - score.measureStart(measure);
@@ -840,6 +897,31 @@ class ScorePainter extends CustomPainter {
             playing: segment != null && playingSegments.contains(segment),
           ),
         );
+      }
+    }
+  }
+
+  void _drawPedalSymbols(Canvas canvas) {
+    final total = score.measureStart(score.measures.length);
+    void draw(int tick, String glyph, Color color) {
+      if (tick < 0 || tick >= total) return;
+      final measure = score.measureAtTick(tick);
+      final x =
+          eventXFor(score, measure, tick - score.measureStart(measure), _s) +
+          .6 * _s;
+      _glyph(canvas, glyph, x, pedalBaseline(_s), color: color, centered: true);
+    }
+
+    for (final pedal in score.pedals) {
+      draw(
+        pedal.start,
+        '\uE650',
+        pedal.end == null
+            ? const Color(0xffc63838)
+            : const Color(0xff252c2a),
+      );
+      if (pedal.end != null) {
+        draw(pedal.end!, '\uE655', const Color(0xff252c2a));
       }
     }
   }

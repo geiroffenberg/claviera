@@ -14,12 +14,14 @@ class PrintSystem {
     this.top,
     this.height, {
     required this.showTimeSignature,
+    required this.staffSpace,
   });
   final Score score;
   final int firstMeasure;
   final double top;
   final double height;
   final bool showTimeSignature;
+  final double staffSpace;
 }
 
 class PrintLayout {
@@ -34,6 +36,7 @@ class PrintLayout {
     final firstBar = score.measures[first];
     return Score(
       title: score.title,
+      composer: score.composer,
       beatsPerMeasure: time.beats,
       beatUnit: time.unit,
       keySignature: score.keyAt(first),
@@ -94,17 +97,22 @@ class PrintLayout {
         end++;
       }
       final system = _slice(score, first, end);
-      if (ScorePainter.widthFor(system, staffSpace) > pageWidth - 2 * margin) {
-        throw StateError('A bar is too wide to fit on a PDF page.');
+      final width = ScorePainter.widthFor(system, staffSpace);
+      final systemStaffSpace = math.min(
+        staffSpace,
+        staffSpace * (pageWidth - 2 * margin) / width,
+      );
+      if (systemStaffSpace < 2) {
+        throw StateError('A bar is too wide to print legibly on a PDF page.');
       }
       var top = 0.0;
-      var bottom = ScorePainter.heightForScore(system, staffSpace);
+      var bottom = ScorePainter.heightForScore(system, systemStaffSpace);
       for (final measure in system.measures) {
         for (final event in measure.events) {
           for (final pitch in event.pitches) {
-            final y = ScorePainter.pitchY(pitch, event.staff, staffSpace);
-            top = math.min(top, y - 7 * staffSpace);
-            bottom = math.max(bottom, y + 7 * staffSpace);
+            final y = ScorePainter.pitchY(pitch, event.staff, systemStaffSpace);
+            top = math.min(top, y - 7 * systemStaffSpace);
+            bottom = math.max(bottom, y + 7 * systemStaffSpace);
           }
         }
       }
@@ -120,6 +128,7 @@ class PrintLayout {
           height,
           showTimeSignature:
               first == 0 || score.timeAt(first) != score.timeAt(first - 1),
+          staffSpace: systemStaffSpace,
         ),
       );
       first = end;
@@ -163,6 +172,26 @@ class PrintLayout {
           );
       text.paint(canvas!, Offset(margin, y));
       y += pages.isEmpty ? 36 : 24;
+      if (pages.isEmpty && score.composer.isNotEmpty) {
+        final composer =
+            TextPainter(
+              text: TextSpan(
+                text: score.composer,
+                style: const TextStyle(
+                  fontFamily: 'serif',
+                  fontSize: 12,
+                  color: Colors.black,
+                ),
+              ),
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+            )..layout(
+              minWidth: pageWidth - 2 * margin,
+              maxWidth: pageWidth - 2 * margin,
+            );
+        composer.paint(canvas!, Offset(margin, y));
+        y += composer.height + 6;
+      }
       if (pages.isEmpty &&
           (score.measures.isEmpty || score.measures.first.tempo == null)) {
         final tempo = TextPainter(
@@ -208,7 +237,7 @@ class PrintLayout {
           score: system.score,
           selectedEvent: null,
           selectedPitch: 0,
-          staffSpace: staffSpace,
+          staffSpace: system.staffSpace,
           measureNumberOffset: system.firstMeasure,
           repeatLabels: repeatLabels,
           sectionLabels: sectionLabels,
@@ -219,7 +248,10 @@ class PrintLayout {
               score.measures.length,
         ).paint(
           canvas!,
-          Size(ScorePainter.widthFor(system.score, staffSpace), system.height),
+          Size(
+            ScorePainter.widthFor(system.score, system.staffSpace),
+            system.height,
+          ),
         );
         canvas!.restore();
         y += system.height + 16 + extra;

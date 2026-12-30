@@ -35,7 +35,8 @@ void showUserManual(BuildContext context) {
           [_symbol('4/4'), _symbol('\uE050', music: true)],
           'Score settings',
           'Tap the clefs or time signature on the score to set its initial '
-              'key and time signature.',
+              'key and time signature and optional composer name. The name is '
+              'saved and included in PDF and MusicXML exports.',
         ),
         (
           [
@@ -184,7 +185,8 @@ void showUserManual(BuildContext context) {
           [_symbol('\uE650', music: true)],
           'Pedal start and end',
           'Start at a selected note or rest, then end at a later event. '
-              'Remove it from either endpoint or by tapping the marking. '
+              'Remove it from either endpoint or by tapping either symbol. '
+              'The symbols appear below the lower staff without a line. '
               'Pedal markings are '
               'visual only and do not affect playback or MIDI.',
         ),

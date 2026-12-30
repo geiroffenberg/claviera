@@ -12,6 +12,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
 
 void main() {
+  test('MusicXML includes and escapes an optional composer credit', () {
+    final editor = ScoreEditor(blankScore);
+    XmlDocument document() => XmlDocument.parse(
+      utf8.decode(MusicXmlExport.encode(editor, 120, 'Title')),
+    );
+    expect(document().findAllElements('creator'), isEmpty);
+    editor.setScoreSettings(beats: 4, unit: 4, key: 0, composer: 'Zoë & 李');
+    final xml = document();
+    final creator = xml.findAllElements('creator').single;
+    expect(creator.getAttribute('type'), 'composer');
+    expect(creator.innerText, 'Zoë & 李');
+    expect(
+      xml.rootElement.children
+          .whereType<XmlElement>()
+          .map((e) => e.name.local)
+          .toList()
+          .indexOf('identification'),
+      lessThan(
+        xml.rootElement.children
+            .whereType<XmlElement>()
+            .map((e) => e.name.local)
+            .toList()
+            .indexOf('part-list'),
+      ),
+    );
+  });
+
   test('MusicXML assigns rests to the designated voice staff', () {
     final editor = ScoreEditor(blankScore);
     for (final voice in Voice.values) {
@@ -73,8 +100,7 @@ void main() {
     final xml = XmlDocument.parse(
       utf8.decode(MusicXmlExport.encode(editor, 120, 'Carry')),
     );
-    final notes = xml
-        .findAllElements('note')
+    final notes = xml.findAllElements('note')
         .where((note) => note.getElement('pitch') != null)
         .toList();
     expect(
@@ -404,7 +430,8 @@ void main() {
     final xml = XmlDocument.parse(
       utf8.decode(MusicXmlExport.encode(editor, 120, 'Tied')),
     );
-    final notes = xml.findAllElements('note')
+    final notes = xml
+        .findAllElements('note')
         .where((note) => note.findElements('pitch').isNotEmpty)
         .toList();
     expect(notes, hasLength(2));

@@ -311,6 +311,7 @@ class Score {
     required this.beatsPerMeasure,
     required this.beatUnit,
     required this.measures,
+    this.composer = '',
     this.keySignature = 0,
     this.hairpins = const [],
     this.pedals = const [],
@@ -325,6 +326,7 @@ class Score {
        );
 
   final String title;
+  final String composer;
   final int beatsPerMeasure;
   final int beatUnit;
   final int keySignature;

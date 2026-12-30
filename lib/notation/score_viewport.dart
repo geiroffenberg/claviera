@@ -65,13 +65,11 @@ class _ScoreViewportState extends State<ScoreViewport> {
         horizontal.jumpTo(horizontal.offset);
         final x = ScorePainter.barX(widget.score, widget.selectedMeasure!, 10);
         final viewport = horizontal.position.viewportDimension;
-        final width =
-            (28 +
-                ScorePainter.signatureSpace(
-                  widget.score,
-                  widget.selectedMeasure!,
-                )) *
-            10;
+        final width = ScorePainter.measureWidth(
+          widget.score,
+          widget.selectedMeasure!,
+          10,
+        );
         if (x < horizontal.offset || x + width > horizontal.offset + viewport) {
           horizontal.jumpTo(
             (x - 30).clamp(

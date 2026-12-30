@@ -484,12 +484,7 @@ void main() {
         .map((i) => i.invocation.positionalArguments)
         .toList();
     for (final note in notes) {
-      final x = ScorePainter.eventX(
-        0,
-        note.startTick,
-        score.ticksPerMeasure,
-        10,
-      );
+      final x = ScorePainter.eventXFor(score, 0, note.startTick, 10);
       expect(
         lines.any((args) {
           final a = args[0] as Offset;
@@ -569,9 +564,7 @@ void main() {
         .where((i) => i.invocation.memberName == #drawLine)
         .map((i) => i.invocation.positionalArguments);
     for (final note in second) {
-      final x =
-          ScorePainter.eventX(1, note.startTick, score.ticksPerMeasure, 10) +
-          11.5;
+      final x = ScorePainter.eventXFor(score, 1, note.startTick, 10) + 11.5;
       expect(
         lines.any((args) {
           final a = args[0] as Offset;

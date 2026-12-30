@@ -25,6 +25,97 @@ const blank = Score(
 );
 
 void main() {
+  test('composer and signature settings are one undoable atomic edit', () {
+    final editor = ScoreEditor(blank);
+    editor.setScoreSettings(beats: 3, unit: 4, key: 1, composer: '  Clara  ');
+    expect(
+      (
+        editor.score.composer,
+        editor.score.beatsPerMeasure,
+        editor.score.keySignature,
+      ),
+      ('Clara', 3, 1),
+    );
+    editor.undo();
+    expect(
+      (
+        editor.score.composer,
+        editor.score.beatsPerMeasure,
+        editor.score.keySignature,
+      ),
+      ('', 4, 0),
+    );
+    editor.redo();
+    expect(editor.composer, 'Clara');
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 2880,
+      pitch: f,
+    );
+    expect(
+      () =>
+          editor.setScoreSettings(beats: 2, unit: 4, key: 1, composer: 'Other'),
+      throwsA(isA<EditException>()),
+    );
+    expect((editor.composer, editor.score.beatsPerMeasure), ('Clara', 3));
+    expect(
+      () => editor.setScoreSettings(
+        beats: 3,
+        unit: 4,
+        key: 1,
+        composer: 'Bad\nName',
+      ),
+      throwsA(isA<EditException>()),
+    );
+    editor.setScoreSettings(beats: 3, unit: 4, key: 1, composer: '');
+    expect(editor.composer, isEmpty);
+    editor.undo();
+    expect(editor.composer, 'Clara');
+  });
+
+  testWidgets(
+    'composer can be entered, cancelled and cleared in score settings',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(568, 320));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const ClavieraApp());
+      final canvas = find.byKey(const ValueKey('score-canvas'));
+      Future<void> open() async {
+        await tester.tapAt(tester.getTopLeft(canvas) + const Offset(50, 100));
+        await tester.pumpAndSettle();
+      }
+
+      Score score() =>
+          tester.widget<ScoreViewport>(find.byType(ScoreViewport)).score;
+      final field = find.byKey(const ValueKey('score-composer'));
+      await open();
+      await tester.enterText(field, 'Clara Schumann');
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(score().composer, 'Clara Schumann');
+      await open();
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(of: field, matching: find.byType(EditableText)),
+            )
+            .controller
+            .text,
+        'Clara Schumann',
+      );
+      await tester.enterText(field, 'Changed');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(score().composer, 'Clara Schumann');
+      await open();
+      await tester.enterText(field, '');
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(score().composer, isEmpty);
+    },
+  );
+
   test('accidentals carry across voices on one staff and reset at the bar', () {
     final editor = ScoreEditor(blank);
     const c = Pitch(diatonicStep: 28, midiNote: 60);

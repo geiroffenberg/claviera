@@ -47,15 +47,19 @@ class ProjectCodec {
     final hasRepeatCounts = project.editor.repeatCounts.isNotEmpty;
     final hasSectionMarkers = project.editor.sectionMarkers.isNotEmpty;
     final hasPedals = project.editor.pedals.isNotEmpty;
+    final hasComposer = project.editor.composer.isNotEmpty;
     final writeTies =
         hasTies ||
         hasTuplets ||
         hasNotes ||
         hasRepeatCounts ||
         hasSectionMarkers ||
-        hasPedals;
+        hasPedals ||
+        hasComposer;
     return jsonEncode({
-      'version': hasPedals
+      'version': hasComposer
+          ? 16
+          : hasPedals
           ? 15
           : hasSectionMarkers
           ? 14
@@ -87,6 +91,7 @@ class ProjectCodec {
           ? 1
           : 2,
       'name': project.name,
+      if (hasComposer) 'composer': project.editor.composer,
       'tempo': project.tempo,
       'beats': score.beatsPerMeasure,
       'unit': score.beatUnit,
@@ -227,12 +232,18 @@ class ProjectCodec {
     }
 
     final version = raw['version'];
-    if (version is! int || version < 1 || version > 15) {
+    if (version is! int || version < 1 || version > 16) {
       throw const FormatException('Unsupported project version.');
     }
     final name = raw['name'];
     if (name is! String || name.trim().isEmpty || name.length > 100) {
       throw const FormatException('Invalid project name.');
+    }
+    final composer = version >= 16 ? raw['composer'] : '';
+    if (composer is! String ||
+        (version >= 16 && composer.trim().isEmpty) ||
+        !ScoreEditor.isValidComposer(composer)) {
+      throw const FormatException('Invalid composer name.');
     }
     final tempo = number(raw, 'tempo', 30, 240);
     final beats = number(raw, 'beats', 1, 32);
@@ -451,7 +462,7 @@ class ProjectCodec {
       }
     }
     final pedals = <PedalSpan>[];
-    if (version >= 15) {
+    if (version == 15 || (version > 15 && raw.containsKey('pedals'))) {
       final values = raw['pedals'];
       if (values is! List || values.isEmpty) {
         throw const FormatException('Invalid pedals.');
@@ -581,6 +592,7 @@ class ProjectCodec {
     }
     final score = Score(
       title: name,
+      composer: composer,
       beatsPerMeasure: beats,
       beatUnit: unit,
       keySignature: key,

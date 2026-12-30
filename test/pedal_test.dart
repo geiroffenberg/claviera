@@ -138,6 +138,8 @@ void main() {
     final end = measures[5].findAllElements('pedal').single;
     expect(start.getAttribute('type'), 'start');
     expect(end.getAttribute('type'), 'stop');
+    expect(start.getAttribute('line'), 'no');
+    expect(end.getAttribute('line'), 'no');
     expect(start.parent!.parent!.getElement('offset')!.innerText, '320');
     expect(start.parent!.parent!.getElement('staff')!.innerText, '2');
     final systems = PrintLayout.systems(editor.score);
@@ -159,49 +161,64 @@ void main() {
     expect(PrintLayout.systems(editor.score), isNotEmpty);
   });
 
-  testWidgets('pedal markings paint inside the extended score canvas', (
-    tester,
-  ) async {
-    final font = FontLoader('Bravura')
-      ..addFont(rootBundle.load('assets/fonts/Bravura.otf'));
-    await font.load();
-    final editor = ScoreEditor(blankScore);
-    editor.startPedal(0);
-    editor.endPedal(960);
-    final score = editor.score;
-    const scale = 10.0;
-    final height = ScorePainter.heightForScore(score, scale);
-    final recorder = ui.PictureRecorder();
-    ScorePainter(
-      score: score,
-      selectedEvent: null,
-      selectedPitch: 0,
-    ).paint(Canvas(recorder), Size(1400, height));
-    final picture = recorder.endRecording();
-    final image = await tester.runAsync(
-      () => picture.toImage(1400, height.ceil() + 40),
-    );
-    final data = await tester.runAsync(
-      () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
-    );
-    final bytes = data!.buffer.asUint8List();
-    var pixels = 0;
-    var clippedPixels = 0;
-    for (var y = 321; y < height.floor(); y++) {
-      for (var x = 0; x < 500; x++) {
-        if (bytes[(y * 1400 + x) * 4 + 3] != 0) pixels++;
+  testWidgets(
+    'pedal symbols stay below the staff and have no connecting line',
+    (tester) async {
+      final font = FontLoader('Bravura')
+        ..addFont(rootBundle.load('assets/fonts/Bravura.otf'));
+      await font.load();
+      final editor = ScoreEditor(blankScore);
+      editor.append(
+        voice: Voice.v3,
+        staff: Staff.bass,
+        duration: 960,
+        pitch: const Pitch(diatonicStep: 0, midiNote: 12),
+      );
+      final withoutPedal = editor.score;
+      editor.startPedal(0);
+      editor.endPedal(960);
+      final score = editor.score;
+      const scale = 10.0;
+      final height = ScorePainter.heightForScore(score, scale);
+      Future<List<int>> pixels(Score rendered) async {
+        final recorder = ui.PictureRecorder();
+        ScorePainter(
+          score: rendered,
+          selectedEvent: null,
+          selectedPitch: 0,
+        ).paint(Canvas(recorder), Size(1400, height));
+        final picture = recorder.endRecording();
+        final image = await tester.runAsync(
+          () => picture.toImage(1400, height.ceil()),
+        );
+        final data = await tester.runAsync(
+          () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+        );
+        final bytes = data!.buffer.asUint8List();
+        image!.dispose();
+        picture.dispose();
+        return bytes;
       }
-      for (var y = height.ceil(); y < height.ceil() + 40; y++) {
-        for (var x = 0; x < 500; x++) {
-          if (bytes[(y * 1400 + x) * 4 + 3] != 0) clippedPixels++;
+
+      final before = await pixels(withoutPedal);
+      final after = await pixels(score);
+      int changedPixels(int left, int right) {
+        var changed = 0;
+        for (var y = 245; y < 300; y++) {
+          for (var x = left; x < right; x++) {
+            final index = (y * 1400 + x) * 4;
+            if (before[index + 3] != after[index + 3]) changed++;
+          }
         }
+        return changed;
       }
-    }
-    image!.dispose();
-    picture.dispose();
-    expect(pixels, greaterThan(0));
-    expect(clippedPixels, 0);
-  });
+
+      expect(changedPixels(140, 190), greaterThan(0));
+      expect(changedPixels(205, 245), greaterThan(0));
+      expect(changedPixels(190, 205), 0);
+      expect(ScorePainter.pedalBaseline(scale), 280);
+    },
+  );
 
   testWidgets('a late pedal start fits the right edge and prints', (
     tester,
@@ -358,6 +375,91 @@ void main() {
     expect(
       tester.widget<ScoreViewport>(find.byType(ScoreViewport)).score.pedals,
       isEmpty,
+    );
+    await tester.ensureVisible(find.byTooltip('Articulations'));
+    await tester.tap(find.byTooltip('Articulations'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Pedal start'));
+    await tester.tap(find.text('Pedal start'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(160, 115));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Articulations'));
+    await tester.tap(find.byTooltip('Articulations'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Pedal end'));
+    await tester.tap(find.text('Pedal end'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    final completed = tester
+        .widget<ScoreViewport>(find.byType(ScoreViewport))
+        .score;
+    final endBounds = ScorePainter.pedalBounds(
+      completed,
+      completed.pedals.single,
+      10,
+      end: true,
+    );
+    await tester.tapAt(tester.getTopLeft(canvas) + endBounds.center);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this pedal marking?'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ScoreViewport>(find.byType(ScoreViewport)).score.pedals,
+      isEmpty,
+    );
+  });
+
+  testWidgets('notes remain selectable when a pedal symbol overlaps them', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final purchases = FakeProPurchaseController()..unlocked = true;
+    addTearDown(purchases.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: WorkspaceScreen(proPurchaseController: purchases)),
+    );
+    final canvas = find.byKey(const ValueKey('score-canvas'));
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(160, 275));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ScoreViewport>(find.byType(ScoreViewport)).selectedEvent,
+      isNotNull,
+    );
+    await tester.scrollUntilVisible(
+      find.byTooltip('Articulations'),
+      200,
+      scrollable: find.descendant(
+        of: find.byType(ListView).first,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.byTooltip('Articulations'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Pedal start'));
+    await tester.tap(find.text('Pedal start'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    final note = tester
+        .widget<ScoreViewport>(find.byType(ScoreViewport))
+        .selectedEvent!;
+    await tester.tap(find.byTooltip('Write mode'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(160, 275));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this pedal marking?'), findsNothing);
+    expect(
+      tester
+          .widget<ScoreViewport>(find.byType(ScoreViewport))
+          .selectedEvent
+          ?.eventId,
+      note.eventId,
     );
   });
 

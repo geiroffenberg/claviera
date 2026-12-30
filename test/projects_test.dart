@@ -67,6 +67,68 @@ class FailingRecoveryStore extends MemoryStore {
 }
 
 void main() {
+  test(
+    'composer metadata round-trips with older versions and pedal markings',
+    () {
+      final editor = ScoreEditor(blankScore);
+      editor.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: const Pitch(diatonicStep: 28, midiNote: 60),
+        measure: 0,
+      );
+      final project = Project(name: 'Song', tempo: 120, editor: editor);
+      final old = ProjectCodec.encode(project);
+      expect(ProjectCodec.decode(old).editor.composer, isEmpty);
+      final legacyEditor = ScoreEditor(blankScore);
+      legacyEditor.startPedal(0);
+      legacyEditor.endPedal(960);
+      final legacyPedal = ProjectCodec.encode(
+        Project(name: 'Old pedal', tempo: 120, editor: legacyEditor),
+      );
+      expect(jsonDecode(legacyPedal)['version'], 15);
+      expect(ProjectCodec.decode(legacyPedal).editor.pedals.single.end, 960);
+      expect(ProjectCodec.decode(legacyPedal).editor.composer, isEmpty);
+      editor.setScoreSettings(
+        beats: 4,
+        unit: 4,
+        key: 0,
+        composer: '  Zoë & 李  ',
+      );
+      final encoded = ProjectCodec.encode(project);
+      final data = jsonDecode(encoded) as Map<String, dynamic>;
+      expect(data['version'], 16);
+      expect(data['composer'], 'Zoë & 李');
+      expect(ProjectCodec.encode(ProjectCodec.decode(encoded)), encoded);
+      expect(ProjectCodec.decode(encoded).editor.composer, 'Zoë & 李');
+      expect(
+        ProjectCodec.decode(encoded).editor.storedEventsFor(Voice.v1),
+        hasLength(1),
+      );
+      editor.startPedal(0);
+      editor.endPedal(960);
+      final withPedal = ProjectCodec.decode(
+        ProjectCodec.encode(project),
+      ).editor;
+      expect(withPedal.composer, 'Zoë & 李');
+      expect(withPedal.pedals.single.end, 960);
+
+      for (final invalid in [null, 42, '', '  ', 'a\u0000b', 'x' * 101]) {
+        data['composer'] = invalid;
+        expect(
+          () => ProjectCodec.decode(jsonEncode(data)),
+          throwsFormatException,
+        );
+      }
+      data.remove('composer');
+      expect(
+        () => ProjectCodec.decode(jsonEncode(data)),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('ornaments and arpeggios survive project round-trip', () {
     final editor = ScoreEditor(blankScore);
     final id = editor.append(
@@ -476,6 +538,39 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('composer changes are included in recovery drafts', (
+    tester,
+  ) async {
+    final store = MemoryStore();
+    await tester.binding.setSurfaceSize(const Size(1000, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(home: WorkspaceScreen(projectStore: store)),
+    );
+    await tester.pumpAndSettle();
+    final canvas = find.byKey(const ValueKey('score-canvas'));
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(50, 100));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('score-composer')),
+      'Clara',
+    );
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(ProjectCodec.decode(store.draft!.contents).editor.composer, 'Clara');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      MaterialApp(home: WorkspaceScreen(projectStore: store)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restore draft'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ScoreViewport>(find.byType(ScoreViewport)).score.composer,
+      'Clara',
+    );
   });
 
   testWidgets('backup contains the current unsaved score', (tester) async {

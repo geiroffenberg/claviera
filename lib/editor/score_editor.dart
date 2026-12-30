@@ -73,6 +73,7 @@ class _Snapshot {
     this.beats,
     this.unit,
     this.key,
+    this.composer,
     this.tempos,
     this.times,
     this.keys,
@@ -92,6 +93,7 @@ class _Snapshot {
   final int beats;
   final int unit;
   final int key;
+  final String composer;
   final Map<int, int> tempos;
   final Map<int, TimeSignature> times;
   final Map<int, int> keys;
@@ -162,6 +164,7 @@ class ScoreEditor {
       _beats = source.beatsPerMeasure,
       _unit = source.beatUnit,
       _key = source.keySignature,
+      _composer = source.composer,
       _tempos = {
         for (var i = 0; i < source.measures.length; i++)
           if (source.measures[i].tempo != null) i: source.measures[i].tempo!,
@@ -211,6 +214,9 @@ class ScoreEditor {
           if (source.measures[i].sectionMarker) i,
       },
       _measureCount = source.measures.length {
+    if (!isValidComposer(_composer)) {
+      throw ArgumentError('Invalid composer name.');
+    }
     if (_sectionMarkers.length > 26) {
       throw ArgumentError('A score cannot have more than 26 section markers.');
     }
@@ -273,6 +279,17 @@ class ScoreEditor {
   int _beats;
   int _unit;
   int _key;
+  String _composer;
+  static const int maxComposerLength = 100;
+  static bool isValidComposer(String value) =>
+      value.length <= maxComposerLength &&
+      value.runes.every(
+        (rune) =>
+            (rune >= 0x20 && rune <= 0xd7ff) ||
+            (rune >= 0xe000 && rune <= 0xfffd) ||
+            (rune >= 0x10000 && rune <= 0x10ffff),
+      );
+  String get composer => _composer;
   Map<int, int> _tempos;
   Map<int, TimeSignature> _times;
   Map<int, int> _keys;
@@ -546,6 +563,7 @@ class ScoreEditor {
     _beats,
     _unit,
     _key,
+    _composer,
     Map.of(_tempos),
     Map.of(_times),
     Map.of(_keys),
@@ -567,6 +585,7 @@ class ScoreEditor {
     _beats = snapshot.beats;
     _unit = snapshot.unit;
     _key = snapshot.key;
+    _composer = snapshot.composer;
     _tempos = Map.of(snapshot.tempos);
     _times = Map.of(snapshot.times);
     _keys = Map.of(snapshot.keys);
@@ -1623,8 +1642,14 @@ class ScoreEditor {
     required int beats,
     required int unit,
     required int key,
+    String? composer,
   }) {
-    _changeSignatures(beats, unit, key, _times, _keys);
+    if (composer != null && !isValidComposer(composer)) {
+      throw const EditException(
+        'Enter a valid composer name of up to 100 characters.',
+      );
+    }
+    _changeSignatures(beats, unit, key, _times, _keys, composer?.trim());
   }
 
   void setMeasureSignatures(int measure, {TimeSignature? time, int? key}) {
@@ -1651,8 +1676,9 @@ class ScoreEditor {
     int unit,
     int key,
     Map<int, TimeSignature> times,
-    Map<int, int> keys,
-  ) {
+    Map<int, int> keys, [
+    String? composer,
+  ]) {
     if (beats < 1 ||
         beats > 32 ||
         ![1, 2, 4, 8, 16].contains(unit) ||
@@ -1674,6 +1700,9 @@ class ScoreEditor {
         key == _key &&
         sameMap(times, _times) &&
         sameMap(keys, _keys)) {
+      if (composer != null && composer != _composer) {
+        _commit(() => _composer = composer);
+      }
       return;
     }
     final oldStarts = [
@@ -1795,6 +1824,7 @@ class ScoreEditor {
       _beats = beats;
       _unit = unit;
       _key = key;
+      _composer = composer ?? _composer;
       _times = Map.of(times);
       _keys = Map.of(keys);
       _events = updated;
@@ -2430,6 +2460,7 @@ class ScoreEditor {
     }
     return Score(
       title: _source.title,
+      composer: _composer,
       beatsPerMeasure: _beats,
       beatUnit: _unit,
       keySignature: _key,

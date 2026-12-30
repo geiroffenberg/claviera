@@ -11,6 +11,52 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('composer prints on the right of the first page only', (
+    tester,
+  ) async {
+    Score score(String composer) => Score(
+      title: 'Title',
+      composer: composer,
+      beatsPerMeasure: 4,
+      beatUnit: 4,
+      measures: List.generate(40, (_) => const Measure()),
+    );
+    final without = await tester.runAsync(
+      () => PrintLayout.render(score(''), 'Title'),
+    );
+    final withComposer = await tester.runAsync(
+      () => PrintLayout.render(score('Composer Name'), 'Title'),
+    );
+    expect(withComposer!.length, greaterThan(1));
+    Future<int> rightCreditPixels(Uint8List page) async {
+      final codec = await tester.runAsync(() => ui.instantiateImageCodec(page));
+      final frame = await tester.runAsync(() => codec!.getNextFrame());
+      final image = frame!.image;
+      final data = await tester.runAsync(
+        () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+      );
+      final bytes = data!.buffer.asUint8List();
+      var dark = 0;
+      for (var y = 180; y < 220; y++) {
+        for (var x = 1300; x < 1398; x++) {
+          final index = (y * image.width + x) * 4;
+          if (bytes[index] < 180 &&
+              bytes[index + 1] < 180 &&
+              bytes[index + 2] < 180) {
+            dark++;
+          }
+        }
+      }
+      image.dispose();
+      codec!.dispose();
+      return dark;
+    }
+
+    expect(await rightCreditPixels(without!.first), 0);
+    expect(await rightCreditPixels(withComposer.first), greaterThan(0));
+    expect(await rightCreditPixels(withComposer[1]), 0);
+  });
+
   test('arpeggios survive PDF system slicing', () {
     final editor = ScoreEditor(
       Score(

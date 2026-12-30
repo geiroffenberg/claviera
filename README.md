@@ -45,6 +45,8 @@ extracted or shared; it is not strong protection against payment bypass.
   the 16th and single dots through the 32nd.
 - Tap the clefs or time signature at the beginning of the staff to open
   **Score settings**. Choose the initial key signature and time signature.
+  Optionally enter a composer name; it is saved with the score and included in
+  PDF and MusicXML exports.
   Key signatures change the sounding pitch of existing notes
   without explicit accidentals as well as newly entered notes. A sharp, flat or
   natural applies to subsequent notes at the same pitch and octave on that
@@ -67,7 +69,8 @@ extracted or shared; it is not strong protection against payment bypass.
 - In Write mode, touch and drag vertically to preview a pitch, then release to
   append it at the green cursor, regardless of horizontal touch position. In
   Rest mode, touch the staff to append a rest. Drag with two fingers to scroll
-  the score; a quick swipe continues scrolling after release. Touch the score
+  the score; bars expand automatically for dense notation. A quick swipe
+  continues scrolling after release. Touch the score
   to stop it. An entry cannot overlap a later note or an explicit rest; a note
   crossing a barline may consume generated rests in the next bar.
   Dragging between the treble and bass staves switches the note to that staff;
@@ -167,7 +170,8 @@ extracted or shared; it is not strong protection against payment bypass.
   hold. Shortened articulations may stop sounding before the pause.
 - In **Articulations**, choose **Pedal start** at a note or rest, then
   **Pedal end** at a later event. Remove it from either endpoint or by tapping
-  the marking itself.
+  either symbol. The symbols appear below the lower staff without a
+  connecting line.
   Pedal markings are saved and included in PDF and MusicXML, but are visual
   only and do not change playback or MIDI. An unfinished marking exports its
   start only until an end is added.
@@ -210,9 +214,11 @@ extracted or shared; it is not strong protection against payment bypass.
   hairpin act as intermediate targets. MusicXML and PDF contain the hairpin.
 - Choose **Export PDF** in the menu, then select a destination in Android's
   file picker. The score is arranged into systems on A4 portrait pages.
-  PDF pages are rendered as high-resolution images; dense passages may need
-  manual review before printing. Time signatures appear at the start and at
-  meter changes, rather than at every system. Opening repeat barlines remain
+  PDF pages are rendered as high-resolution images; particularly wide bars may
+  print smaller and dense passages may need manual review. If a bar cannot fit
+  legibly, export reports an error. Time signatures
+  appear at the start and at meter changes, rather than at every system.
+  Opening repeat barlines remain
   visible, but ordinary opening barlines are omitted. PDF is for sharing or
   printing, not reopening for editing.
 - Choose **Export MIDI** to save a standard `.mid` file with Android's file

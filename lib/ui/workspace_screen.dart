@@ -689,6 +689,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     var beats = time.beats;
     var unit = time.unit;
     var key = measure == null ? score.keySignature : editor.keyAt(measure);
+    var composer = editor.composer;
     var explicitTime =
         measure != null && editor.timeChanges.containsKey(measure);
     var explicitKey = measure != null && editor.keyChanges.containsKey(measure);
@@ -724,6 +725,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (measure == null)
+                  TextFormField(
+                    key: const ValueKey('score-composer'),
+                    initialValue: composer,
+                    maxLength: ScoreEditor.maxComposerLength,
+                    decoration: const InputDecoration(
+                      labelText: 'Composer (optional)',
+                    ),
+                    textCapitalization: TextCapitalization.words,
+                    onChanged: (value) => composer = value,
+                  ),
                 if (measure != null)
                   SwitchListTile(
                     title: const Text('Change key at this bar'),
@@ -808,7 +820,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
               onPressed: () {
                 try {
                   if (measure == null) {
-                    editor.setScoreSettings(beats: beats, unit: unit, key: key);
+                    editor.setScoreSettings(
+                      beats: beats,
+                      unit: unit,
+                      key: key,
+                      composer: composer,
+                    );
                   } else {
                     editor.setMeasureSignatures(
                       measure,
@@ -2393,18 +2410,33 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
 
   void _startGesture(Offset position, Score score) {
     gestureStart = position;
-    final pedalY = score.pedals.isEmpty
-        ? null
-        : ScorePainter.pedalBaseline(score, 10);
-    for (final pedal in score.pedals) {
-      if (ScorePainter.pedalBounds(
-        score,
-        pedal,
-        10,
-        baseline: pedalY,
-      ).contains(position)) {
-        pedalGesture = pedal.start;
-        return;
+    final eventHit = mode == WorkspaceMode.edit
+        ? _hitEvent(score, position)
+        : null;
+    final onEventHead =
+        eventHit != null &&
+        (eventHit.isRest
+            ? (position.dy - ScorePainter.restY(eventHit.voice, 10)).abs() < 7
+            : eventHit.pitches.any(
+                (pitch) =>
+                    (position.dy -
+                            ScorePainter.pitchY(pitch, eventHit.staff, 10))
+                        .abs() <
+                    7,
+              ));
+    if (!onEventHead) {
+      for (final pedal in score.pedals) {
+        if (ScorePainter.pedalBounds(score, pedal, 10).contains(position) ||
+            (pedal.end != null &&
+                ScorePainter.pedalBounds(
+                  score,
+                  pedal,
+                  10,
+                  end: true,
+                ).contains(position))) {
+          pedalGesture = pedal.start;
+          return;
+        }
       }
     }
     for (var measure = 0; measure < score.measures.length; measure++) {
@@ -2441,7 +2473,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     settingsGesture = position.dx < ScorePainter.startFor(score, 10);
     if (settingsGesture) return;
     if (mode == WorkspaceMode.edit) {
-      final hit = _hitEvent(score, position);
+      final hit = eventHit;
       if (hit != null) {
         final event = editor.eventById(hit.eventId);
         _select(
