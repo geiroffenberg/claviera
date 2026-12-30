@@ -165,6 +165,12 @@ extracted or shared; it is not strong protection against payment bypass.
   MusicXML. Playback and MIDI pause the entire score at its end for half its
   written duration; simultaneous fermatas ending together use the longest
   hold. Shortened articulations may stop sounding before the pause.
+- In **Articulations**, choose **Pedal start** at a note or rest, then
+  **Pedal end** at a later event. Remove it from either endpoint or by tapping
+  the marking itself.
+  Pedal markings are saved and included in PDF and MusicXML, but are visual
+  only and do not change playback or MIDI. An unfinished marking exports its
+  start only until an end is added.
 - Add or delete a **section marker** in bar settings. Boxed markers are labeled
   A–Z in score order and are relabeled automatically when bars or markers change.
 - The same menu offers trill, upper and lower mordents, turn and inverted

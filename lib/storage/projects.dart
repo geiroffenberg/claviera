@@ -46,14 +46,18 @@ class ProjectCodec {
     final hasNotes = project.editor.barNotes.isNotEmpty;
     final hasRepeatCounts = project.editor.repeatCounts.isNotEmpty;
     final hasSectionMarkers = project.editor.sectionMarkers.isNotEmpty;
+    final hasPedals = project.editor.pedals.isNotEmpty;
     final writeTies =
         hasTies ||
         hasTuplets ||
         hasNotes ||
         hasRepeatCounts ||
-        hasSectionMarkers;
+        hasSectionMarkers ||
+        hasPedals;
     return jsonEncode({
-      'version': hasSectionMarkers
+      'version': hasPedals
+          ? 15
+          : hasSectionMarkers
           ? 14
           : hasRepeatCounts
           ? 13
@@ -105,6 +109,13 @@ class ProjectCodec {
               if (h.end != null) 'end': h.end,
               'kind': h.kind.name,
             },
+        ],
+      if (hasPedals)
+        'pedals': [
+          for (final p
+              in (project.editor.pedals.toList()
+                ..sort((a, b) => a.start.compareTo(b.start))))
+            {'start': p.start, if (p.end != null) 'end': p.end},
         ],
       if (project.editor.dynamicChanges.isNotEmpty)
         'dynamics': [
@@ -216,7 +227,7 @@ class ProjectCodec {
     }
 
     final version = raw['version'];
-    if (version is! int || version < 1 || version > 14) {
+    if (version is! int || version < 1 || version > 15) {
       throw const FormatException('Unsupported project version.');
     }
     final name = raw['name'];
@@ -317,6 +328,7 @@ class ProjectCodec {
         ? repeatMarks('sectionMarkers')
         : <int>{};
     if (version >= 14 &&
+        (version == 14 || raw.containsKey('sectionMarkers')) &&
         (sectionMarkers.isEmpty || sectionMarkers.length > 26)) {
       throw const FormatException('Invalid sectionMarkers.');
     }
@@ -438,6 +450,40 @@ class ProjectCodec {
         }
       }
     }
+    final pedals = <PedalSpan>[];
+    if (version >= 15) {
+      final values = raw['pedals'];
+      if (values is! List || values.isEmpty) {
+        throw const FormatException('Invalid pedals.');
+      }
+      for (final item in values) {
+        if (item is! Map<String, dynamic>) {
+          throw const FormatException('Invalid pedal.');
+        }
+        final start = number(item, 'start', 0, totalTicks - 1);
+        final end = item.containsKey('end')
+            ? number(item, 'end', start + 1, totalTicks - 1)
+            : null;
+        pedals.add(PedalSpan(start: start, end: end));
+      }
+      pedals.sort((a, b) => a.start.compareTo(b.start));
+      final pending = pedals.where((p) => p.end == null).toList();
+      final completed = pedals.where((p) => p.end != null).toList();
+      if (pending.length > 1 ||
+          (pending.isNotEmpty &&
+              completed.any(
+                (p) =>
+                    pending.single.start >= p.start &&
+                    pending.single.start < p.end!,
+              ))) {
+        throw const FormatException('Overlapping or unfinished pedals.');
+      }
+      for (var i = 1; i < completed.length; i++) {
+        if (completed[i - 1].end! > completed[i].start) {
+          throw const FormatException('Overlapping pedals.');
+        }
+      }
+    }
     final events = raw['events'];
     if (events is! List) throw const FormatException('Invalid events.');
     final measures = List.generate(count, (_) => <NotationEvent>[]);
@@ -539,6 +585,7 @@ class ProjectCodec {
       beatUnit: unit,
       keySignature: key,
       hairpins: hairpins,
+      pedals: pedals,
       measures: [
         for (var i = 0; i < measures.length; i++)
           Measure(

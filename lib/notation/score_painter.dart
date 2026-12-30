@@ -105,8 +105,24 @@ class ScorePainter extends CustomPainter {
   static double startFor(Score score, double s) =>
       (13 + score.keySignature.abs() * .8) * s;
   static double widthFor(Score score, double s) =>
-      barX(score, score.measures.length, s) + 2 * s;
+      barX(score, score.measures.length, s) +
+      (score.pedals.isEmpty ? 2 : 3) * s;
   static double heightFor(double s) => 32 * s;
+
+  static double pedalBaseline(Score score, double s) {
+    var bottom = 32 * s;
+    for (final measure in score.measures) {
+      for (final event in measure.events) {
+        for (final pitch in event.pitches) {
+          bottom = math.max(bottom, pitchY(pitch, event.staff, s) + 7 * s);
+        }
+      }
+    }
+    return bottom + 3 * s;
+  }
+
+  static double heightForScore(Score score, double s) =>
+      score.pedals.isEmpty ? heightFor(s) : pedalBaseline(score, s) + 2 * s;
 
   static TextPainter _dynamicText(DynamicMark mark, double s) => TextPainter(
     text: TextSpan(
@@ -161,6 +177,36 @@ class ScorePainter extends CustomPainter {
     }
     if (right < left + .6 * s) right = left + .6 * s;
     return Rect.fromLTRB(left, 17.3 * s, right, 18.7 * s);
+  }
+
+  static Rect pedalBounds(
+    Score score,
+    PedalSpan pedal,
+    double s, {
+    double? baseline,
+  }) {
+    final total = score.measureStart(score.measures.length);
+    double xAt(int tick) {
+      if (tick >= total) return barX(score, score.measures.length, s);
+      final clamped = math.max(0, tick);
+      final measure = score.measureAtTick(clamped);
+      return eventXFor(
+        score,
+        measure,
+        clamped - score.measureStart(measure),
+        s,
+      );
+    }
+
+    final left = xAt(pedal.start);
+    final right = pedal.end == null ? left + 5 * s : xAt(pedal.end!);
+    final y = baseline ?? pedalBaseline(score, s);
+    return Rect.fromLTRB(
+      left - s,
+      y - 4 * s,
+      math.max(right + s, left + 5 * s),
+      y + 2 * s,
+    );
   }
 
   static double eventX(
@@ -221,7 +267,7 @@ class ScorePainter extends CustomPainter {
     return top + 4 * s - (pitch.diatonicStep - bottomStep) * s / 2;
   }
 
-  void _glyph(
+  double _glyph(
     Canvas canvas,
     String glyph,
     double x,
@@ -250,6 +296,7 @@ class ScorePainter extends CustomPainter {
             text.computeDistanceToActualBaseline(TextBaseline.alphabetic),
       ),
     );
+    return text.width;
   }
 
   void _timeNumber(Canvas canvas, int number, double x, double baseline) {
@@ -684,6 +731,55 @@ class ScorePainter extends CustomPainter {
           Offset(bounds.right, y + sign * .7 * _s * rightOpen),
           paint,
         );
+      }
+    }
+    final pedalY = score.pedals.isEmpty ? 0.0 : pedalBaseline(score, _s);
+    for (final pedal in score.pedals) {
+      if (pedal.start >= totalTicks || (pedal.end != null && pedal.end! < 0)) {
+        continue;
+      }
+      double xAt(int tick) {
+        if (tick >= totalTicks) return barX(score, score.measures.length, _s);
+        final clamped = math.max(0, tick);
+        final measure = score.measureAtTick(clamped);
+        return eventXFor(
+          score,
+          measure,
+          clamped - score.measureStart(measure),
+          _s,
+        );
+      }
+
+      final left = xAt(pedal.start);
+      final right = pedal.end == null ? left : xAt(pedal.end!);
+      final color = pedal.end == null
+          ? const Color(0xffc63838)
+          : const Color(0xff252c2a);
+      final startWidth = pedal.start >= 0
+          ? _glyph(canvas, '\uE650', left, pedalY, color: color)
+          : 0.0;
+      if (pedal.end != null) {
+        final endWidth = pedal.end! < totalTicks
+            ? _glyph(
+                canvas,
+                '\uE655',
+                right,
+                pedalY,
+                color: color,
+                centered: true,
+              )
+            : 0.0;
+        final lineStart = left + startWidth + (startWidth > 0 ? .3 * _s : 0);
+        final lineEnd = right - endWidth / 2 - (endWidth > 0 ? .3 * _s : 0);
+        if (lineEnd > lineStart) {
+          canvas.drawLine(
+            Offset(lineStart, pedalY - .5 * _s),
+            Offset(lineEnd, pedalY - .5 * _s),
+            Paint()
+              ..color = color
+              ..strokeWidth = 1.2,
+          );
+        }
       }
     }
     if (cursorTick != null) {

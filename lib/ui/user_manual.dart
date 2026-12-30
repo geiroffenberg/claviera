@@ -181,6 +181,14 @@ void showUserManual(BuildContext context) {
           'Hold the note or rest longer.',
         ),
         (
+          [_symbol('\uE650', music: true)],
+          'Pedal start and end',
+          'Start at a selected note or rest, then end at a later event. '
+              'Remove it from either endpoint or by tapping the marking. '
+              'Pedal markings are '
+              'visual only and do not affect playback or MIDI.',
+        ),
+        (
           [_symbol('\uE566', music: true)],
           'Trill',
           'Alternate rapidly with the upper neighbor.',

@@ -39,6 +39,19 @@ class PrintLayout {
               kind: hairpin.kind,
             ),
       ],
+      pedals: [
+        for (final pedal in score.pedals)
+          if (pedal.start < score.measureStart(end) &&
+              (pedal.end == null
+                  ? pedal.start >= score.measureStart(first)
+                  : pedal.end! >= score.measureStart(first)))
+            PedalSpan(
+              start: pedal.start - score.measureStart(first),
+              end: pedal.end == null
+                  ? null
+                  : pedal.end! - score.measureStart(first),
+            ),
+      ],
       measures: [
         Measure(
           events: firstBar.events,
@@ -77,7 +90,7 @@ class PrintLayout {
         throw StateError('A bar is too wide to fit on a PDF page.');
       }
       var top = 0.0;
-      var bottom = ScorePainter.heightFor(staffSpace);
+      var bottom = ScorePainter.heightForScore(system, staffSpace);
       for (final measure in system.measures) {
         for (final event in measure.events) {
           for (final pitch in event.pitches) {

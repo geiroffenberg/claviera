@@ -81,6 +81,7 @@ class _Snapshot {
     this.repeatCounts,
     this.dynamics,
     this.hairpins,
+    this.pedals,
     this.arpeggios,
     this.notes,
     this.sectionMarkers,
@@ -99,6 +100,7 @@ class _Snapshot {
   final Map<int, int> repeatCounts;
   final Map<int, DynamicMark> dynamics;
   final List<Hairpin> hairpins;
+  final List<PedalSpan> pedals;
   final Map<int, ArpeggioDirection> arpeggios;
   final Map<int, String> notes;
   final Set<int> sectionMarkers;
@@ -138,6 +140,7 @@ class BarClipboard {
     this._events,
     this._dynamics,
     this._hairpins,
+    this._pedals,
     this._arpeggios,
     this._soundingPitches,
   );
@@ -146,6 +149,7 @@ class BarClipboard {
   final List<VoiceEvent> _events;
   final Map<int, DynamicMark> _dynamics;
   final List<Hairpin> _hairpins;
+  final List<PedalSpan> _pedals;
   final Map<int, ArpeggioDirection> _arpeggios;
   final Map<int, List<int>> _soundingPitches;
 
@@ -192,6 +196,7 @@ class ScoreEditor {
             source.measureStart(i) + entry.key: entry.value,
       },
       _hairpins = List.of(source.hairpins),
+      _pedals = List.of(source.pedals),
       _arpeggios = {
         for (var i = 0; i < source.measures.length; i++)
           for (final entry in source.measures[i].arpeggios.entries)
@@ -278,6 +283,7 @@ class ScoreEditor {
   Map<int, int> _repeatCounts;
   Map<int, DynamicMark> _dynamics;
   List<Hairpin> _hairpins;
+  List<PedalSpan> _pedals;
   Map<int, ArpeggioDirection> _arpeggios;
   Set<int> get repeatStarts => Set.unmodifiable(_repeatStarts);
   Set<int> get repeatEnds => Set.unmodifiable(_repeatEnds);
@@ -287,6 +293,9 @@ class ScoreEditor {
   Map<int, int> get keyChanges => Map.unmodifiable(_keys);
   Map<int, DynamicMark> get dynamicChanges => Map.unmodifiable(_dynamics);
   List<Hairpin> get hairpins => List.unmodifiable(_hairpins);
+  List<PedalSpan> get pedals => List.unmodifiable(_pedals);
+  PedalSpan? get pendingPedal =>
+      _pedals.where((p) => p.end == null).firstOrNull;
   Map<int, ArpeggioDirection> get arpeggios => Map.unmodifiable(_arpeggios);
   Set<int> get sectionMarkers => Set.unmodifiable(_sectionMarkers);
 
@@ -545,6 +554,7 @@ class ScoreEditor {
     Map.of(_repeatCounts),
     Map.of(_dynamics),
     List.of(_hairpins),
+    List.of(_pedals),
     Map.of(_arpeggios),
     Map.of(_notes),
     Set.of(_sectionMarkers),
@@ -565,6 +575,7 @@ class ScoreEditor {
     _repeatCounts = Map.of(snapshot.repeatCounts);
     _dynamics = Map.of(snapshot.dynamics);
     _hairpins = List.of(snapshot.hairpins);
+    _pedals = List.of(snapshot.pedals);
     _arpeggios = Map.of(snapshot.arpeggios);
     _notes = Map.of(snapshot.notes);
     _sectionMarkers = Set.of(snapshot.sectionMarkers);
@@ -690,6 +701,47 @@ class ScoreEditor {
   void deleteHairpin(int start) {
     if (!_hairpins.any((h) => h.start == start)) return;
     _commit(() => _hairpins.removeWhere((h) => h.start == start));
+  }
+
+  void startPedal(int tick) {
+    if (pendingPedal != null) {
+      throw const EditException('Finish or remove the unfinished pedal first.');
+    }
+    if (tick < 0 || tick >= measureStart(_measureCount)) {
+      throw const EditException('Invalid pedal position.');
+    }
+    if (_pedals.any((p) => tick >= p.start && tick < p.end!)) {
+      throw const EditException('Pedal markings cannot overlap.');
+    }
+    _commit(() => _pedals.add(PedalSpan(start: tick)));
+  }
+
+  void endPedal(int tick) {
+    final pending = pendingPedal;
+    if (pending == null) {
+      throw const EditException('Start a pedal marking first.');
+    }
+    if (tick <= pending.start || tick >= measureStart(_measureCount)) {
+      throw const EditException('Choose an end after the pedal start.');
+    }
+    if (_pedals.any(
+      (p) => p.end != null && pending.start < p.end! && tick > p.start,
+    )) {
+      throw const EditException('Pedal markings cannot overlap.');
+    }
+    _commit(() {
+      _pedals[_pedals.indexOf(pending)] = PedalSpan(
+        start: pending.start,
+        end: tick,
+      );
+    });
+  }
+
+  void deletePedal(int start) {
+    if (!_pedals.any((p) => p.start == start)) {
+      throw const EditException('No pedal marking starts at this position.');
+    }
+    _commit(() => _pedals.removeWhere((p) => p.start == start));
   }
 
   void setMeasureRepeats(
@@ -1124,6 +1176,15 @@ class ScoreEditor {
         'Finish or edit the hairpin crossing this bar boundary first.',
       );
     }
+    if (_pedals.any(
+      (p) =>
+          p.start < tick &&
+          (p.end == null ? tick < measureStart(_measureCount) : p.end! >= tick),
+    )) {
+      throw const EditException(
+        'Finish or edit the pedal marking crossing this bar boundary first.',
+      );
+    }
   }
 
   BarClipboard copyBars(int start, int count, {required int initialTempo}) {
@@ -1141,6 +1202,11 @@ class ScoreEditor {
       throw const EditException(
         'Finish or remove the unfinished hairpin first.',
       );
+    }
+    if (_pedals.any(
+      (p) => p.end == null && p.start >= firstTick && p.start < endTick,
+    )) {
+      throw const EditException('Finish or remove the unfinished pedal first.');
     }
     return BarClipboard._(
       _barData(initialTempo).sublist(start, start + count),
@@ -1163,6 +1229,14 @@ class ScoreEditor {
               start: hairpin.start - firstTick,
               end: hairpin.end! - firstTick,
               kind: hairpin.kind,
+            ),
+      ],
+      [
+        for (final pedal in _pedals)
+          if (pedal.start >= firstTick && pedal.start < endTick)
+            PedalSpan(
+              start: pedal.start - firstTick,
+              end: pedal.end! - firstTick,
             ),
       ],
       {
@@ -1194,7 +1268,7 @@ class ScoreEditor {
     _spliceBars(
       index,
       0,
-      BarClipboard._(List.filled(count, blank), [], {}, [], {}, {}),
+      BarClipboard._(List.filled(count, blank), [], {}, [], [], {}, {}),
       initialTempo,
     );
   }
@@ -1395,7 +1469,7 @@ class ScoreEditor {
     _spliceBars(
       start,
       count,
-      BarClipboard._([], [], {}, [], {}, {}),
+      BarClipboard._([], [], {}, [], [], {}, {}),
       initialTempo,
     );
   }
@@ -1422,6 +1496,11 @@ class ScoreEditor {
       throw const EditException(
         'Finish or remove the unfinished hairpin first.',
       );
+    }
+    if (_pedals.any(
+      (p) => p.end == null && p.start >= firstTick && p.start < endTick,
+    )) {
+      throw const EditException('Finish or remove the unfinished pedal first.');
     }
     final bars = _barData(initialTempo)
       ..replaceRange(start, start + removeCount, inserted._bars);
@@ -1481,6 +1560,19 @@ class ScoreEditor {
             start: firstTick + hairpin.start,
             end: firstTick + hairpin.end!,
             kind: hairpin.kind,
+          ),
+      ];
+      _pedals = [
+        for (final pedal in _pedals)
+          if (remap(pedal.start) != null)
+            PedalSpan(
+              start: remap(pedal.start)!,
+              end: pedal.end == null ? null : remap(pedal.end!),
+            ),
+        for (final pedal in inserted._pedals)
+          PedalSpan(
+            start: firstTick + pedal.start,
+            end: firstTick + pedal.end!,
           ),
       ];
       _measureCount = bars.length;
@@ -1648,6 +1740,24 @@ class ScoreEditor {
           kind: h.kind,
         ),
     ];
+    int remapPedalTick(int tick) {
+      final measure = measureAtTick(tick);
+      final offset = tick - oldStarts[measure];
+      if (offset >= newStarts[measure + 1] - newStarts[measure]) {
+        throw const EditException(
+          'A pedal endpoint does not fit in the shorter bar. Remove it first.',
+        );
+      }
+      return newStarts[measure] + offset;
+    }
+
+    final pedals = [
+      for (final p in _pedals)
+        PedalSpan(
+          start: remapPedalTick(p.start),
+          end: p.end == null ? null : remapPedalTick(p.end!),
+        ),
+    ];
     final arpeggios = <int, ArpeggioDirection>{};
     for (final entry in _arpeggios.entries) {
       final measure = measureAtTick(entry.key);
@@ -1690,6 +1800,7 @@ class ScoreEditor {
       _events = updated;
       _dynamics = dynamics;
       _hairpins = hairpins;
+      _pedals = pedals;
       _arpeggios = arpeggios;
     });
   }
@@ -2323,6 +2434,7 @@ class ScoreEditor {
       beatUnit: _unit,
       keySignature: _key,
       hairpins: List.unmodifiable(_hairpins),
+      pedals: List.unmodifiable(_pedals),
       measures: [
         for (var i = 0; i < measures.length; i++)
           Measure(

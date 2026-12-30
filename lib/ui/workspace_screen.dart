@@ -70,6 +70,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   int? tempoGesture;
   int? dynamicGesture;
   int? hairpinGesture;
+  int? pedalGesture;
   int? barGesture;
   bool playing = false;
   bool saving = false;
@@ -1867,6 +1868,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   });
 
   Future<void> _articulationPalette(int id) async {
+    String? pedalError;
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -2041,6 +2043,83 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                                     : null,
                               ),
                             ),
+                        SizedBox(
+                          width: constraints.maxWidth,
+                          child: const Text(
+                            'Pedal markings are visual only; playback is unchanged.',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        if (pedalError != null)
+                          SizedBox(
+                            width: constraints.maxWidth,
+                            child: Text(
+                              pedalError!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        for (final (label, action)
+                            in <(String, void Function())>[
+                              (
+                                'Pedal start',
+                                () => editor.startPedal(event.start),
+                              ),
+                              ('Pedal end', () => editor.endPedal(event.start)),
+                              for (final pedal in editor.pedals)
+                                if (pedal.start == event.start)
+                                  (
+                                    'Remove pedal start',
+                                    () => editor.deletePedal(pedal.start),
+                                  ),
+                              for (final pedal in editor.pedals)
+                                if (pedal.end == event.start)
+                                  (
+                                    'Remove pedal end',
+                                    () => editor.deletePedal(pedal.start),
+                                  ),
+                            ])
+                          SizedBox(
+                            width: (constraints.maxWidth - 8) / 2,
+                            child: ActionChip(
+                              label: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(text: label),
+                                    if (!proUnlocked)
+                                      const WidgetSpan(
+                                        alignment: PlaceholderAlignment.middle,
+                                        child: Icon(
+                                          Icons.lock_outline,
+                                          size: 13,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              onPressed: () {
+                                if (!proUnlocked) {
+                                  _showProUpgrade();
+                                } else {
+                                  try {
+                                    setState(action);
+                                    _queueRecovery();
+                                    update(() => pedalError = null);
+                                  } on EditException catch (error) {
+                                    update(() => pedalError = error.message);
+                                  }
+                                }
+                              },
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -2226,6 +2305,33 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     );
   }
 
+  Future<void> _pedalOptions(int start) async {
+    if (!hasPro) {
+      await _showProUpgrade();
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pedal marking'),
+        content: const Text('Delete this pedal marking?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _perform(() => editor.deletePedal(start));
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _selectVoice(Voice value) => setState(() {
     piano.stop();
     voice = value;
@@ -2287,6 +2393,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
 
   void _startGesture(Offset position, Score score) {
     gestureStart = position;
+    final pedalY = score.pedals.isEmpty
+        ? null
+        : ScorePainter.pedalBaseline(score, 10);
+    for (final pedal in score.pedals) {
+      if (ScorePainter.pedalBounds(
+        score,
+        pedal,
+        10,
+        baseline: pedalY,
+      ).contains(position)) {
+        pedalGesture = pedal.start;
+        return;
+      }
+    }
     for (var measure = 0; measure < score.measures.length; measure++) {
       for (final tick in score.measures[measure].dynamics.keys) {
         if (ScorePainter.dynamicBounds(
@@ -2355,7 +2475,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         settingsGesture ||
         tempoGesture != null ||
         dynamicGesture != null ||
-        hairpinGesture != null) {
+        hairpinGesture != null ||
+        pedalGesture != null) {
       return;
     }
     if (mode == WorkspaceMode.write && !rest && previewStaff != null) {
@@ -2388,6 +2509,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     tempoGesture = null;
     dynamicGesture = null;
     hairpinGesture = null;
+    pedalGesture = null;
     barGesture = null;
     preview = null;
     previewStaff = null;
@@ -2395,6 +2517,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
 
   void _endGesture(Offset position) {
     if (gestureStart == null) return;
+    if (pedalGesture != null) {
+      final start = pedalGesture!;
+      final isTap = (position - gestureStart!).distance < 15;
+      _cancelGesture();
+      if (isTap) _pedalOptions(start);
+      return;
+    }
     if (hairpinGesture != null) {
       final start = hairpinGesture!;
       final isTap = (position - gestureStart!).distance < 15;

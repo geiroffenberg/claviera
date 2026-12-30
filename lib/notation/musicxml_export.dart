@@ -400,6 +400,44 @@ class MusicXmlExport {
                       },
                     );
                   }
+                  final pedals =
+                      <(int, String)>[
+                        for (final pedal in score.pedals) ...[
+                          if (pedal.start >= measureStart &&
+                              pedal.start < measureEnd)
+                            (pedal.start - measureStart, 'start'),
+                          if (pedal.end != null &&
+                              pedal.end! >= measureStart &&
+                              pedal.end! < measureEnd)
+                            (pedal.end! - measureStart, 'stop'),
+                        ],
+                      ]..sort((a, b) {
+                        final order = a.$1.compareTo(b.$1);
+                        if (order != 0) return order;
+                        if (a.$2 == b.$2) return 0;
+                        return a.$2 == 'stop' ? -1 : 1;
+                      });
+                  for (final pedal in pedals) {
+                    xml.element(
+                      'direction',
+                      attributes: {'placement': 'below'},
+                      nest: () {
+                        xml.element(
+                          'direction-type',
+                          nest: () => xml.element(
+                            'pedal',
+                            attributes: {
+                              'type': pedal.$2,
+                              'line': 'yes',
+                              'sign': 'yes',
+                            },
+                          ),
+                        );
+                        if (pedal.$1 != 0) text('offset', pedal.$1);
+                        text('staff', 2);
+                      },
+                    );
+                  }
                   tupletEdges.clear();
                   for (final span in tupletSpans(measure, const [])) {
                     tupletEdges[span.events.first] = 'start';

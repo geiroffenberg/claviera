@@ -197,7 +197,7 @@ class _ScoreViewportState extends State<ScoreViewport> {
               },
               child: SizedBox(
                 width: ScorePainter.widthFor(widget.score, s),
-                height: ScorePainter.heightFor(s),
+                height: ScorePainter.heightForScore(widget.score, s),
                 child: ClipRect(
                   child: CustomPaint(
                     painter: ScorePainter(

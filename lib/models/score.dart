@@ -68,6 +68,13 @@ class Hairpin {
   final HairpinKind kind;
 }
 
+class PedalSpan {
+  const PedalSpan({required this.start, this.end});
+
+  final int start;
+  final int? end;
+}
+
 class TimeSignature {
   const TimeSignature(this.beats, this.unit)
     : assert(beats > 0),
@@ -306,6 +313,7 @@ class Score {
     required this.measures,
     this.keySignature = 0,
     this.hairpins = const [],
+    this.pedals = const [],
   }) : assert(beatsPerMeasure > 0),
        assert(keySignature >= -7 && keySignature <= 7),
        assert(
@@ -322,6 +330,7 @@ class Score {
   final int keySignature;
   final List<Measure> measures;
   final List<Hairpin> hairpins;
+  final List<PedalSpan> pedals;
 
   int get ticksPerMeasure => beatsPerMeasure * ticksPerQuarter * 4 ~/ beatUnit;
 
