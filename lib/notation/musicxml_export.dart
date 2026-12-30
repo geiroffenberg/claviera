@@ -17,6 +17,7 @@ class MusicXmlExport {
     }
     final score = editor.score;
     final repeatLabels = repeatCountLabels(score);
+    final sectionLabels = sectionMarkerLabels(score);
     final xml = XmlBuilder();
 
     void text(String name, Object value) =>
@@ -291,6 +292,24 @@ class MusicXmlExport {
                             'words',
                             attributes: {'font-weight': 'bold'},
                             nest: '$count×',
+                          ),
+                        );
+                        text('staff', 1);
+                      },
+                    );
+                  }
+                  final section = sectionLabels[index];
+                  if (section != null) {
+                    xml.element(
+                      'direction',
+                      attributes: {'placement': 'above'},
+                      nest: () {
+                        xml.element(
+                          'direction-type',
+                          nest: () => xml.element(
+                            'rehearsal',
+                            attributes: {'enclosure': 'rectangle'},
+                            nest: section,
                           ),
                         );
                         text('staff', 1);

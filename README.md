@@ -156,6 +156,8 @@ extracted or shared; it is not strong protection against payment bypass.
   MusicXML. Playback and MIDI pause the entire score at its end for half its
   written duration; simultaneous fermatas ending together use the longest
   hold. Shortened articulations may stop sounding before the pause.
+- Add or delete a **section marker** in bar settings. Boxed markers are labeled
+  A–Z in score order and are relabeled automatically when bars or markers change.
 - The same menu offers trill, upper and lower mordents, turn and inverted
   turn. Choose one ornament per note or chord; selecting another replaces it.
   Ornaments apply to every pitch in a chord, appear on the attack of a tied

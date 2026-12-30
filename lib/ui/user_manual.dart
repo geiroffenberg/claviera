@@ -310,6 +310,12 @@ void showUserManual(BuildContext context) {
               'from the beginning.',
         ),
         (
+          [_icon(Icons.crop_square)],
+          'Section marker',
+          'Add or delete a boxed section marker at this bar. Markers are '
+              'automatically labeled A to Z in score order.',
+        ),
+        (
           [_icon(Icons.swap_horiz)],
           'Voice switch',
           'Swap two voices in this bar.',

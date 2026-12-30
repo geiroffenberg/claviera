@@ -46,6 +46,7 @@ class PrintLayout {
           repeatStart: firstBar.repeatStart,
           repeatEnd: firstBar.repeatEnd,
           repeatCount: firstBar.repeatCount,
+          sectionMarker: firstBar.sectionMarker,
           note: firstBar.note,
           dynamics: firstBar.dynamics,
           arpeggios: firstBar.arpeggios,
@@ -155,6 +156,7 @@ class PrintLayout {
 
     startPage();
     final repeatLabels = repeatCountLabels(score);
+    final sectionLabels = sectionMarkerLabels(score);
     for (final system in systems(score)) {
       if (y + system.height > pageHeight - margin) {
         await finishPage();
@@ -169,6 +171,7 @@ class PrintLayout {
         staffSpace: staffSpace,
         measureNumberOffset: system.firstMeasure,
         repeatLabels: repeatLabels,
+        sectionLabels: sectionLabels,
         showFinalBarline:
             system.firstMeasure + system.score.measures.length ==
             score.measures.length,

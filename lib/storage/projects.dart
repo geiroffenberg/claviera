@@ -45,9 +45,17 @@ class ProjectCodec {
     // Version 10 and later always write the tie flags.
     final hasNotes = project.editor.barNotes.isNotEmpty;
     final hasRepeatCounts = project.editor.repeatCounts.isNotEmpty;
-    final writeTies = hasTies || hasTuplets || hasNotes || hasRepeatCounts;
+    final hasSectionMarkers = project.editor.sectionMarkers.isNotEmpty;
+    final writeTies =
+        hasTies ||
+        hasTuplets ||
+        hasNotes ||
+        hasRepeatCounts ||
+        hasSectionMarkers;
     return jsonEncode({
-      'version': hasRepeatCounts
+      'version': hasSectionMarkers
+          ? 14
+          : hasRepeatCounts
           ? 13
           : hasNotes
           ? 12
@@ -116,6 +124,8 @@ class ProjectCodec {
         'repeatStarts': project.editor.repeatStarts.toList()..sort(),
       if (project.editor.repeatEnds.isNotEmpty)
         'repeatEnds': project.editor.repeatEnds.toList()..sort(),
+      if (hasSectionMarkers)
+        'sectionMarkers': project.editor.sectionMarkers.toList()..sort(),
       if (hasRepeatCounts)
         'repeatCounts': [
           for (final entry
@@ -206,7 +216,7 @@ class ProjectCodec {
     }
 
     final version = raw['version'];
-    if (version is! int || version < 1 || version > 13) {
+    if (version is! int || version < 1 || version > 14) {
       throw const FormatException('Unsupported project version.');
     }
     final name = raw['name'];
@@ -303,8 +313,15 @@ class ProjectCodec {
 
     final starts = version >= 4 ? repeatMarks('repeatStarts') : <int>{};
     final ends = version >= 4 ? repeatMarks('repeatEnds') : <int>{};
+    final sectionMarkers = version >= 14
+        ? repeatMarks('sectionMarkers')
+        : <int>{};
+    if (version >= 14 &&
+        (sectionMarkers.isEmpty || sectionMarkers.length > 26)) {
+      throw const FormatException('Invalid sectionMarkers.');
+    }
     final repeatCounts = <int, int>{};
-    if (version >= 13) {
+    if (version == 13 || (version > 13 && raw.containsKey('repeatCounts'))) {
       final values = raw['repeatCounts'];
       if (values is! List || values.isEmpty) {
         throw const FormatException('Invalid repeatCounts.');
@@ -532,6 +549,7 @@ class ProjectCodec {
             repeatStart: starts.contains(i),
             repeatEnd: ends.contains(i),
             repeatCount: repeatCounts[i] ?? 2,
+            sectionMarker: sectionMarkers.contains(i),
             note: barNotes[i] ?? '',
             dynamics: dynamics[i],
             arpeggios: arpeggios[i],

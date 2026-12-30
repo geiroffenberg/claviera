@@ -83,6 +83,7 @@ class _Snapshot {
     this.hairpins,
     this.arpeggios,
     this.notes,
+    this.sectionMarkers,
   );
   final List<VoiceEvent> events;
   final int measureCount;
@@ -100,6 +101,7 @@ class _Snapshot {
   final List<Hairpin> hairpins;
   final Map<int, ArpeggioDirection> arpeggios;
   final Map<int, String> notes;
+  final Set<int> sectionMarkers;
 }
 
 class _BarData {
@@ -114,6 +116,7 @@ class _BarData {
     this.repeatEnd = false,
     this.repeatCount = 2,
     this.note = '',
+    this.sectionMarker = false,
   });
 
   final TimeSignature time;
@@ -126,6 +129,7 @@ class _BarData {
   final bool repeatEnd;
   final int repeatCount;
   final String note;
+  final bool sectionMarker;
 }
 
 class BarClipboard {
@@ -195,7 +199,14 @@ class ScoreEditor {
         for (var i = 0; i < source.measures.length; i++)
           if (source.measures[i].note.isNotEmpty) i: source.measures[i].note,
       },
+      _sectionMarkers = {
+        for (var i = 0; i < source.measures.length; i++)
+          if (source.measures[i].sectionMarker) i,
+      },
       _measureCount = source.measures.length {
+    if (_sectionMarkers.length > 26) {
+      throw ArgumentError('A score cannot have more than 26 section markers.');
+    }
     if (_repeatCounts.values.any((count) => count < 2 || count > 12)) {
       throw ArgumentError('Invalid repeat count.');
     }
@@ -260,6 +271,7 @@ class ScoreEditor {
   Map<int, int> _keys;
   Set<int> _repeatStarts;
   Map<int, String> _notes;
+  Set<int> _sectionMarkers;
   Set<int> _repeatEnds;
   Map<int, int> _repeatCounts;
   Map<int, DynamicMark> _dynamics;
@@ -274,6 +286,7 @@ class ScoreEditor {
   Map<int, DynamicMark> get dynamicChanges => Map.unmodifiable(_dynamics);
   List<Hairpin> get hairpins => List.unmodifiable(_hairpins);
   Map<int, ArpeggioDirection> get arpeggios => Map.unmodifiable(_arpeggios);
+  Set<int> get sectionMarkers => Set.unmodifiable(_sectionMarkers);
 
   int pitchCountAt(int tick) => _events
       .where((event) => event.start == tick)
@@ -532,6 +545,7 @@ class ScoreEditor {
     List.of(_hairpins),
     Map.of(_arpeggios),
     Map.of(_notes),
+    Set.of(_sectionMarkers),
   );
   void _restore(_Snapshot snapshot) {
     _resolvedCache = null;
@@ -551,6 +565,7 @@ class ScoreEditor {
     _hairpins = List.of(snapshot.hairpins);
     _arpeggios = Map.of(snapshot.arpeggios);
     _notes = Map.of(snapshot.notes);
+    _sectionMarkers = Set.of(snapshot.sectionMarkers);
   }
 
   void _commit(void Function() change) {
@@ -952,6 +967,23 @@ class ScoreEditor {
 
   Map<int, String> get barNotes => Map.unmodifiable(_notes);
 
+  void setSectionMarker(int measure, bool enabled) {
+    if (measure < 0 || measure >= _measureCount) {
+      throw const EditException('Invalid bar.');
+    }
+    if (_sectionMarkers.contains(measure) == enabled) return;
+    if (enabled && _sectionMarkers.length >= 26) {
+      throw const EditException('A score can have at most 26 section markers.');
+    }
+    _commit(() {
+      if (enabled) {
+        _sectionMarkers.add(measure);
+      } else {
+        _sectionMarkers.remove(measure);
+      }
+    });
+  }
+
   void setBarNote(int measure, String text) {
     if (measure < 0 || measure >= _measureCount) {
       throw const EditException('Invalid bar.');
@@ -989,6 +1021,7 @@ class ScoreEditor {
           repeatEnd: _repeatEnds.contains(i),
           repeatCount: _repeatCounts[i] ?? 2,
           note: _notes[i] ?? '',
+          sectionMarker: _sectionMarkers.contains(i),
         ),
     ];
   }
@@ -1130,6 +1163,9 @@ class ScoreEditor {
     }
     final bars = _barData(initialTempo)
       ..replaceRange(start, start + removeCount, inserted._bars);
+    if (bars.where((bar) => bar.sectionMarker).length > 26) {
+      throw const EditException('A score can have at most 26 section markers.');
+    }
     final insertedTicks = inserted._bars.fold<int>(
       0,
       (total, bar) => total + bar.time.ticks,
@@ -1221,6 +1257,10 @@ class ScoreEditor {
       _notes = {
         for (var i = 0; i < bars.length; i++)
           if (bars[i].note.isNotEmpty) i: bars[i].note,
+      };
+      _sectionMarkers = {
+        for (var i = 0; i < bars.length; i++)
+          if (bars[i].sectionMarker) i,
       };
     });
   }
@@ -2031,6 +2071,7 @@ class ScoreEditor {
             repeatStart: _repeatStarts.contains(i),
             repeatEnd: _repeatEnds.contains(i),
             repeatCount: _repeatCounts[i] ?? 2,
+            sectionMarker: _sectionMarkers.contains(i),
             note: _notes[i] ?? '',
             dynamics: {
               for (final entry in _dynamics.entries)

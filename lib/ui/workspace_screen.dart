@@ -987,6 +987,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                 onPressed: () => Navigator.pop(context, 'repeats'),
               ),
               OutlinedButton.icon(
+                icon: const Icon(Icons.crop_square),
+                label: Text(
+                  editor.sectionMarkers.contains(measure)
+                      ? 'Delete section marker'
+                      : 'Add section marker',
+                ),
+                onPressed: () => Navigator.pop(context, 'sectionMarker'),
+              ),
+              OutlinedButton.icon(
                 icon: const Icon(Icons.swap_horiz),
                 label: const Text('Voice switch'),
                 onPressed: () => Navigator.pop(context, 'voiceSwitch'),
@@ -1026,6 +1035,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       await _scoreSettings(measure: measure == 0 ? null : measure);
     } else if (choice == 'repeats') {
       await _setBarRepeats(measure);
+    } else if (choice == 'sectionMarker') {
+      _perform(
+        () => editor.setSectionMarker(
+          measure,
+          !editor.sectionMarkers.contains(measure),
+        ),
+      );
     } else if (choice == 'voiceSwitch') {
       await _voiceSwitch(measure);
     } else if (choice == 'voiceTranspose') {

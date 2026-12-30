@@ -43,6 +43,7 @@ class ScorePainter extends CustomPainter {
     this.measureNumberOffset = 0,
     this.showFinalBarline = true,
     this.repeatLabels,
+    this.sectionLabels,
   });
 
   final Score score;
@@ -60,6 +61,7 @@ class ScorePainter extends CustomPainter {
   final int measureNumberOffset;
   final bool showFinalBarline;
   final Map<int, List<int>>? repeatLabels;
+  final Map<int, String>? sectionLabels;
 
   double get _s => staffSpace;
   double get _trebleTop => 8 * _s;
@@ -280,6 +282,7 @@ class ScorePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final counts = repeatLabels ?? repeatCountLabels(score);
+    final sections = sectionLabels ?? sectionMarkerLabels(score);
     final ink = Paint()
       ..color = const Color(0xff333c39)
       ..strokeWidth = 1;
@@ -405,6 +408,36 @@ class ScorePainter extends CustomPainter {
           canvas,
           Offset(x - number.width / 2, _trebleTop - 2.5 * _s),
         );
+        final section =
+            sections[m + (sectionLabels == null ? 0 : measureNumberOffset)];
+        if (section != null) {
+          final box = Rect.fromLTWH(x - 1.5 * _s, 2.2 * _s, 2.2 * _s, 2.2 * _s);
+          canvas.drawRect(
+            box,
+            Paint()
+              ..color = const Color(0xff333c39)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.2,
+          );
+          final label = TextPainter(
+            text: TextSpan(
+              text: section,
+              style: TextStyle(
+                color: const Color(0xff333c39),
+                fontSize: 1.5 * _s,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          label.paint(
+            canvas,
+            Offset(
+              box.center.dx - label.width / 2,
+              box.center.dy - label.height / 2,
+            ),
+          );
+        }
         final repeatCounts =
             counts[m + (repeatLabels == null ? 0 : measureNumberOffset)];
         if (repeatCounts != null) {
@@ -1023,6 +1056,7 @@ class ScorePainter extends CustomPainter {
       previewVoice != oldDelegate.previewVoice ||
       measureNumberOffset != oldDelegate.measureNumberOffset ||
       repeatLabels != oldDelegate.repeatLabels ||
+      sectionLabels != oldDelegate.sectionLabels ||
       showFinalBarline != oldDelegate.showFinalBarline ||
       staffSpace != oldDelegate.staffSpace;
 }

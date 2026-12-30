@@ -251,6 +251,7 @@ class Measure {
     this.repeatStart = false,
     this.repeatEnd = false,
     this.repeatCount = 2,
+    this.sectionMarker = false,
     this.dynamics = const {},
     this.arpeggios = const {},
     this.note = '',
@@ -263,9 +264,22 @@ class Measure {
   final bool repeatStart;
   final bool repeatEnd;
   final int repeatCount;
+  final bool sectionMarker;
   final Map<int, DynamicMark> dynamics;
   final Map<int, ArpeggioDirection> arpeggios;
   final String note;
+}
+
+Map<int, String> sectionMarkerLabels(Score score) {
+  final labels = <int, String>{};
+  for (var i = 0; i < score.measures.length; i++) {
+    if (!score.measures[i].sectionMarker) continue;
+    if (labels.length == 26) {
+      throw StateError('A score cannot have more than 26 section markers.');
+    }
+    labels[i] = String.fromCharCode(65 + labels.length);
+  }
+  return labels;
 }
 
 Map<int, List<int>> repeatCountLabels(Score score) {
