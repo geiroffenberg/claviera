@@ -42,6 +42,8 @@ class ScorePainter extends CustomPainter {
     this.staffSpace = 10,
     this.measureNumberOffset = 0,
     this.showFinalBarline = true,
+    this.showInitialTimeSignature = true,
+    this.showInitialBarline = true,
     this.repeatLabels,
     this.sectionLabels,
   });
@@ -60,6 +62,8 @@ class ScorePainter extends CustomPainter {
   final double staffSpace;
   final int measureNumberOffset;
   final bool showFinalBarline;
+  final bool showInitialTimeSignature;
+  final bool showInitialBarline;
   final Map<int, List<int>>? repeatLabels;
   final Map<int, String>? sectionLabels;
 
@@ -384,17 +388,25 @@ class ScorePainter extends CustomPainter {
         _bassTop + (signature > 0 ? sharpBass[i] : flatBass[i]) * _s,
       );
     }
-    for (final top in [_trebleTop, _bassTop]) {
-      final x = (8 + signature.abs() * .8) * _s;
-      _timeNumber(canvas, score.beatsPerMeasure, x, top + 2 * _s);
-      _timeNumber(canvas, score.beatUnit, x, top + 4 * _s);
+    if (showInitialTimeSignature) {
+      for (final top in [_trebleTop, _bassTop]) {
+        final x = (8 + signature.abs() * .8) * _s;
+        _timeNumber(canvas, score.beatsPerMeasure, x, top + 2 * _s);
+        _timeNumber(canvas, score.beatUnit, x, top + 4 * _s);
+      }
     }
     for (var m = 0; m <= score.measures.length; m++) {
       final x = barX(score, m, _s);
-      canvas.drawLine(Offset(x, _trebleTop), Offset(x, _bassTop + 4 * _s), ink);
       final startRepeat =
           m < score.measures.length && score.measures[m].repeatStart;
       final endRepeat = m > 0 && score.measures[m - 1].repeatEnd;
+      if (m > 0 || showInitialBarline || startRepeat) {
+        canvas.drawLine(
+          Offset(x, _trebleTop),
+          Offset(x, _bassTop + 4 * _s),
+          ink,
+        );
+      }
       if (m == score.measures.length && showFinalBarline && !endRepeat) {
         canvas.drawLine(
           Offset(x + .4 * _s, _trebleTop),
@@ -1154,5 +1166,7 @@ class ScorePainter extends CustomPainter {
       repeatLabels != oldDelegate.repeatLabels ||
       sectionLabels != oldDelegate.sectionLabels ||
       showFinalBarline != oldDelegate.showFinalBarline ||
+      showInitialTimeSignature != oldDelegate.showInitialTimeSignature ||
+      showInitialBarline != oldDelegate.showInitialBarline ||
       staffSpace != oldDelegate.staffSpace;
 }

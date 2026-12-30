@@ -210,8 +210,11 @@ extracted or shared; it is not strong protection against payment bypass.
   hairpin act as intermediate targets. MusicXML and PDF contain the hairpin.
 - Choose **Export PDF** in the menu, then select a destination in Android's
   file picker. The score is arranged into systems on A4 portrait pages.
-  PDF pages are rendered as images; dense passages may need manual review
-  before printing. PDF is for sharing/printing, not reopening for editing.
+  PDF pages are rendered as high-resolution images; dense passages may need
+  manual review before printing. Time signatures appear at the start and at
+  meter changes, rather than at every system. Opening repeat barlines remain
+  visible, but ordinary opening barlines are omitted. PDF is for sharing or
+  printing, not reopening for editing.
 - Choose **Export MIDI** to save a standard `.mid` file with Android's file
   picker. It includes all voices, chords, rests as silence, sustained ties,
   tempo, time and key changes. Repeat passages are written out for the selected
