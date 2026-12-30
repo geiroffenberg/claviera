@@ -188,4 +188,320 @@ void main() {
     pending.endHairpin(pending.measureStart(4));
     expect(pending.hairpins.single.end, pending.measureStart(4));
   });
+
+  test('pasting voices replaces only those voices across existing bars', () {
+    final editor = ScoreEditor(blankScore);
+    final source = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+      measure: 0,
+    );
+    editor.setArticulations(source, {Articulation.staccato});
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.bass,
+      duration: 960,
+      pitch: d,
+      measure: 1,
+    );
+    for (final measure in [2, 3]) {
+      for (final voice in [Voice.v1, Voice.v2, Voice.v3]) {
+        editor.append(
+          voice: voice,
+          staff: Staff.treble,
+          duration: 960,
+          pitch: d,
+          measure: measure,
+        );
+      }
+    }
+    editor.setBarNote(2, 'Keep');
+    editor.setSectionMarker(2, true);
+    editor.setMeasureTempo(2, 90);
+    final clip = editor.copyBars(0, 2, initialTempo: 120);
+    final before = ProjectCodec.encode(
+      Project(name: 'Voices', tempo: 120, editor: editor),
+    );
+    editor.pasteVoices(2, clip, {Voice.v1, Voice.v3});
+    expect(editor.measureCount, 4);
+    for (final measure in [2, 3]) {
+      final events = editor.score.measures[measure].events;
+      final first = events.singleWhere((event) => event.voice == Voice.v1);
+      expect(first.pitches.single.midiNote, measure == 2 ? 60 : 62);
+      expect(first.staff, measure == 2 ? Staff.treble : Staff.bass);
+      expect(
+        first.articulations,
+        measure == 2 ? {Articulation.staccato} : <Articulation>{},
+      );
+      expect(
+        events
+            .singleWhere((event) => event.voice == Voice.v2)
+            .pitches
+            .single
+            .midiNote,
+        62,
+      );
+      expect(events.where((event) => event.voice == Voice.v3), isEmpty);
+    }
+    expect(editor.barNotes[2], 'Keep');
+    expect(editor.sectionMarkers, {2});
+    expect(editor.tempoChanges[2], 90);
+    final after = ProjectCodec.encode(
+      Project(name: 'Voices', tempo: 120, editor: editor),
+    );
+    expect(ProjectCodec.encode(ProjectCodec.decode(after)), after);
+    editor.undo();
+    expect(
+      ProjectCodec.encode(Project(name: 'Voices', tempo: 120, editor: editor)),
+      before,
+    );
+    editor.redo();
+    expect(
+      ProjectCodec.encode(Project(name: 'Voices', tempo: 120, editor: editor)),
+      after,
+    );
+  });
+
+  test('voice paste rejects invalid ranges, bar lengths and boundary ties', () {
+    final editor = ScoreEditor(blankScore);
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 3840,
+      pitch: c,
+      measure: 0,
+    );
+    final next = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+      measure: 1,
+    );
+    editor.toggleTieToPrevious(next);
+    final dangling = editor.copyBars(0, 1, initialTempo: 120);
+    final tied = editor.copyBars(0, 2, initialTempo: 120);
+    final before = ProjectCodec.encode(
+      Project(name: 'Ties', tempo: 120, editor: editor),
+    );
+    expect(
+      () => editor.pasteVoices(2, tied, {}),
+      throwsA(isA<EditException>()),
+    );
+    expect(
+      () => editor.pasteVoices(3, tied, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    expect(
+      () => editor.pasteVoices(2, dangling, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    expect(
+      () => editor.pasteVoices(1, dangling, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    final empty = editor.copyBars(3, 1, initialTempo: 120);
+    expect(
+      () => editor.pasteVoices(1, empty, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    expect(
+      ProjectCodec.encode(Project(name: 'Ties', tempo: 120, editor: editor)),
+      before,
+    );
+    editor.pasteVoices(2, tied, {Voice.v1});
+    final pasted = editor
+        .storedEventsFor(Voice.v1)
+        .where((event) => event.start >= editor.measureStart(2))
+        .toList();
+    expect(pasted.first.tieToNext, isTrue);
+    expect(pasted.last.tieFromPrevious, isTrue);
+
+    final otherVoice = ScoreEditor(blankScore);
+    final crossing = otherVoice.append(
+      voice: Voice.v2,
+      staff: Staff.bass,
+      duration: 4800,
+      pitch: c,
+      measure: 0,
+    );
+    final clear = otherVoice.copyBars(2, 1, initialTempo: 120);
+    otherVoice.pasteVoices(1, clear, {Voice.v1});
+    expect(otherVoice.eventById(crossing)!.duration, 4800);
+
+    final mismatch = ScoreEditor(blankScore);
+    final clip = mismatch.copyBars(0, 1, initialTempo: 120);
+    mismatch.setMeasureSignatures(1, time: const TimeSignature(3, 4));
+    expect(
+      () => mismatch.pasteVoices(1, clip, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+  });
+
+  test('voice paste keeps sounding pitches across keys and other voices', () {
+    final editor = ScoreEditor(blankScore);
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: const Pitch(
+        diatonicStep: 28,
+        midiNote: 61,
+        accidental: Accidental.sharp,
+      ),
+      measure: 0,
+    );
+    editor.append(
+      voice: Voice.v2,
+      staff: Staff.treble,
+      duration: 960,
+      measure: 0,
+    );
+    editor.append(
+      voice: Voice.v2,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+      measure: 0,
+    );
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+      measure: 1,
+    );
+    editor.append(
+      voice: Voice.v2,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+      measure: 1,
+    );
+    final clip = editor.copyBars(0, 1, initialTempo: 120);
+    editor.pasteVoices(1, clip, {Voice.v2});
+    final notes = editor.score.measures[1].events.where(
+      (event) => !event.isRest,
+    );
+    expect(
+      notes
+          .singleWhere((event) => event.voice == Voice.v1)
+          .pitches
+          .single
+          .midiNote,
+      60,
+    );
+    expect(
+      notes
+          .singleWhere((event) => event.voice == Voice.v2)
+          .pitches
+          .single
+          .midiNote,
+      61,
+    );
+
+    final otherKey = ScoreEditor(blankScore);
+    otherKey.setMeasureSignatures(1, key: 1);
+    otherKey.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: const Pitch(diatonicStep: 31, midiNote: 65),
+      measure: 0,
+    );
+    final natural = otherKey.copyBars(0, 1, initialTempo: 120);
+    otherKey.pasteVoices(1, natural, {Voice.v1});
+    final pitch = otherKey.score.measures[1].events.single.pitches.single;
+    expect(pitch.midiNote, 65);
+    expect(pitch.accidental, Accidental.natural);
+
+    final carry = ScoreEditor(blankScore);
+    carry.append(
+      voice: Voice.v2,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: const Pitch(
+        diatonicStep: 28,
+        midiNote: 61,
+        accidental: Accidental.sharp,
+      ),
+      measure: 0,
+    );
+    carry.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      measure: 1,
+    );
+    final unchanged = carry.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+      measure: 1,
+    );
+    final sharp = carry.copyBars(0, 1, initialTempo: 120);
+    carry.pasteVoices(1, sharp, {Voice.v2});
+    expect(carry.eventById(unchanged)!.pitches.single.midiNote, 60);
+    expect(
+      carry.eventById(unchanged)!.pitches.single.accidental,
+      Accidental.natural,
+    );
+  });
+
+  test('voice paste keeps tuplets independent and protects arpeggios', () {
+    final editor = ScoreEditor(blankScore);
+    final slot = editor.insertTuplet(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      tuplet: const Tuplet.triplet(),
+      value: NoteValue.eighth,
+      measure: 0,
+    );
+    editor.replaceRest(slot, 320, c, Staff.treble);
+    final clip = editor.copyBars(0, 1, initialTempo: 120);
+    editor.pasteVoices(1, clip, {Voice.v1});
+    final original = editor.score.measures[0].events.first.tuplet!.groupId;
+    final pasted = editor.score.measures[1].events.first.tuplet!.groupId;
+    expect(pasted, isNot(original));
+    final saved = ProjectCodec.encode(
+      Project(name: 'Tuplets', tempo: 120, editor: editor),
+    );
+    expect(ProjectCodec.encode(ProjectCodec.decode(saved)), saved);
+    editor.delete(editor.score.measures[1].events.first.eventId!);
+    final pasteRest = editor.score.measures[1].events.firstWhere(
+      (event) => event.isRest,
+    );
+    editor.delete(pasteRest.eventId!);
+    expect(
+      editor.score.measures[0].events.where((event) => event.tuplet != null),
+      hasLength(3),
+    );
+
+    final arpeggio = ScoreEditor(blankScore);
+    for (final voice in [Voice.v1, Voice.v2]) {
+      arpeggio.append(
+        voice: voice,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+        measure: 1,
+      );
+    }
+    arpeggio.setArpeggio(arpeggio.measureStart(1), ArpeggioDirection.up);
+    final empty = arpeggio.copyBars(0, 1, initialTempo: 120);
+    expect(
+      () => arpeggio.pasteVoices(1, empty, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    expect(arpeggio.arpeggios, {
+      arpeggio.measureStart(1): ArpeggioDirection.up,
+    });
+    expect(
+      arpeggio.score.measures[1].events.where((event) => !event.isRest),
+      hasLength(2),
+    );
+  });
 }

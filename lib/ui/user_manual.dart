@@ -333,8 +333,12 @@ void showUserManual(BuildContext context) {
         (
           [_icon(Icons.view_week_outlined)],
           'Edit bars',
-          'Add, insert, delete, cut, copy or paste bars. Paste inserts bars; '
-              'the clipboard lasts for the current app session.',
+          'Add, insert, delete, cut or copy bars. Paste before/after inserts '
+              'bars; Paste voices replaces selected voices in existing bars '
+              'after confirmation. An empty copied voice clears that voice. '
+              'Bars must have matching lengths and ties cannot cross the range. '
+              'Destination bar markings stay in place. The clipboard lasts '
+              'for the current app session.',
         ),
       ],
     ),

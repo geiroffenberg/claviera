@@ -112,15 +112,18 @@ extracted or shared; it is not strong protection against payment bypass.
 - Tap the **Bar** label between the header arrows, or a bar number on the
   score, and choose **Edit bars** to add bars at the end, insert before or
   after a bar, delete, cut or copy consecutive bars, and paste copied bars
-  before or after a bar. Paste inserts rather than replaces bars. The bar
-  clipboard lasts for the current app session. These actions include all
-  voices and markings, support Undo and Redo, and preserve the effective key,
-  meter and tempo of existing and copied bars. Extra change markings may be
-  added where needed to preserve those settings.
+  before or after a bar. Those paste actions insert rather than replace bars.
+  **Paste voices** replaces selected voices in existing bars after confirmation;
+  an empty copied voice clears that destination voice. Copied and destination
+  bars must have matching lengths, and ties cannot cross the pasted range.
+  Existing bar markings remain in place. All these actions support Undo and
+  Redo. Whole-bar edits include all voices and markings and preserve the
+  effective key, meter and tempo, adding change markings where needed. The bar
+  clipboard lasts for the current app session.
 - Bars are added manually; add enough bars before entering or extending a
   note past the end. Deleting or cutting asks for confirmation, and at least
-  one bar must remain. Operations that would split a tied note or a hairpin
-  across a bar boundary are blocked; edit the tie or hairpin first.
+  one bar must remain. Whole-bar operations that would split a tied note or a
+  hairpin across a bar boundary are blocked; edit the tie or hairpin first.
 - Choose **Repeats** in Bar settings to add a start sign at the beginning or an
   end sign at the end of that bar. An end sign plays the passage twice by
   default; choose 2–12 total plays in its settings. Counts above 2 appear

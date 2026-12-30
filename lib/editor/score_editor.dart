@@ -139,6 +139,7 @@ class BarClipboard {
     this._dynamics,
     this._hairpins,
     this._arpeggios,
+    this._soundingPitches,
   );
 
   final List<_BarData> _bars;
@@ -146,6 +147,7 @@ class BarClipboard {
   final Map<int, DynamicMark> _dynamics;
   final List<Hairpin> _hairpins;
   final Map<int, ArpeggioDirection> _arpeggios;
+  final Map<int, List<int>> _soundingPitches;
 
   int get count => _bars.length;
 }
@@ -1097,6 +1099,13 @@ class ScoreEditor {
           if (entry.key >= firstTick && entry.key < endTick)
             entry.key - firstTick: entry.value,
       },
+      {
+        for (final event in _resolvedEvents())
+          if (!event.generatedRest &&
+              event.start >= firstTick &&
+              event.start < endTick)
+            event.id: [for (final pitch in event.pitches) pitch.midiNote],
+      },
     );
   }
 
@@ -1114,7 +1123,7 @@ class ScoreEditor {
     _spliceBars(
       index,
       0,
-      BarClipboard._(List.filled(count, blank), [], {}, [], {}),
+      BarClipboard._(List.filled(count, blank), [], {}, [], {}, {}),
       initialTempo,
     );
   }
@@ -1130,12 +1139,158 @@ class ScoreEditor {
     _spliceBars(index, 0, clipboard, initialTempo);
   }
 
+  void pasteVoices(int start, BarClipboard clipboard, Set<Voice> voices) {
+    if (voices.isEmpty) {
+      throw const EditException('Choose at least one voice.');
+    }
+    if (start < 0 || start + clipboard.count > _measureCount) {
+      throw const EditException('The copied bars do not fit in the score.');
+    }
+    for (var i = 0; i < clipboard.count; i++) {
+      if (clipboard._bars[i].time.ticks != timeAt(start + i).ticks) {
+        throw const EditException(
+          'Copied and destination bars must have matching lengths.',
+        );
+      }
+    }
+    final firstTick = measureStart(start);
+    final endTick = measureStart(start + clipboard.count);
+    final sourceLength = endTick - firstTick;
+    final source = clipboard._events.where(
+      (event) => voices.contains(event.voice),
+    );
+    if (source.any(
+      (event) =>
+          (event.start == 0 && event.tieFromPrevious) ||
+          (event.end == sourceLength && event.tieToNext),
+    )) {
+      throw const EditException(
+        'Copied voices have ties crossing the copied bar range.',
+      );
+    }
+    final replaced = _events.where(
+      (event) =>
+          voices.contains(event.voice) &&
+          event.start < endTick &&
+          event.end > firstTick,
+    );
+    if (replaced.any(
+      (event) =>
+          event.start < firstTick ||
+          event.end > endTick ||
+          (event.start == firstTick && event.tieFromPrevious) ||
+          (event.end == endTick && event.tieToNext),
+    )) {
+      throw const EditException(
+        'Destination voices have notes or ties crossing the bar range.',
+      );
+    }
+    final desired = <int, List<int>>{
+      for (final event in _resolvedEvents())
+        if (!voices.contains(event.voice) &&
+            event.start >= firstTick &&
+            event.start < endTick &&
+            !event.isRest)
+          event.id: [for (final pitch in event.pitches) pitch.midiNote],
+    };
+    var nextGroupId = _events.fold<int>(
+      0,
+      (top, event) => math.max(top, event.tuplet?.groupId ?? 0),
+    );
+    final groups = <int, int>{};
+    _commit(() {
+      _events.removeWhere(
+        (event) =>
+            voices.contains(event.voice) &&
+            event.start >= firstTick &&
+            event.start < endTick,
+      );
+      for (final event in source) {
+        final sounding = clipboard._soundingPitches[event.id]!;
+        final key = keyAt(measureAtTick(firstTick + event.start));
+        final pitches = <Pitch>[];
+        for (var i = 0; i < event.pitches.length; i++) {
+          final pitch = event.pitches[i];
+          final midi = sounding[i];
+          final alteration =
+              midi - soundingMidi(pitch.diatonicStep, Accidental.natural, 0);
+          if (alteration < -1 || alteration > 1) {
+            throw const EditException('A copied pitch cannot be represented.');
+          }
+          final accidental =
+              pitch.accidental != Accidental.none &&
+                  soundingMidi(pitch.diatonicStep, pitch.accidental, 0) == midi
+              ? pitch.accidental
+              : alteration == keyAlteration(key, pitch.diatonicStep)
+              ? Accidental.none
+              : switch (alteration) {
+                  -1 => Accidental.flat,
+                  1 => Accidental.sharp,
+                  _ => Accidental.natural,
+                };
+          pitches.add(
+            Pitch(
+              diatonicStep: pitch.diatonicStep,
+              midiNote: midi,
+              accidental: accidental,
+            ),
+          );
+        }
+        final sourceTuplet = event.tuplet;
+        Tuplet? tuplet;
+        if (sourceTuplet != null) {
+          final group = groups.putIfAbsent(sourceTuplet.groupId, () {
+            if (nextGroupId >= 100000) {
+              throw const EditException('No more tuplet groups can be added.');
+            }
+            return ++nextGroupId;
+          });
+          tuplet = Tuplet(
+            actual: sourceTuplet.actual,
+            normal: sourceTuplet.normal,
+            groupId: group,
+          );
+        }
+        final id = _nextId++;
+        _events.add(
+          VoiceEvent(
+            id: id,
+            start: firstTick + event.start,
+            duration: event.duration,
+            voice: event.voice,
+            staff: event.staff,
+            pitches: pitches,
+            articulations: event.articulations,
+            tieFromPrevious: event.tieFromPrevious,
+            tieToNext: event.tieToNext,
+            tuplet: tuplet,
+          ),
+        );
+        if (pitches.isNotEmpty) desired[id] = sounding;
+      }
+      if (_arpeggios.keys.any(
+        (tick) => tick >= firstTick && tick < endTick && pitchCountAt(tick) < 2,
+      )) {
+        throw const EditException(
+          'The paste would leave an arpeggio without enough notes. '
+          'Edit the arpeggio first.',
+        );
+      }
+      _pinSounds(desired);
+    });
+  }
+
   void deleteBars(int start, int count, {required int initialTempo}) {
     _checkBarRange(start, count);
     if (count == _measureCount) {
       throw const EditException('Keep at least one bar in the score.');
     }
-    _spliceBars(start, count, BarClipboard._([], [], {}, [], {}), initialTempo);
+    _spliceBars(
+      start,
+      count,
+      BarClipboard._([], [], {}, [], {}, {}),
+      initialTempo,
+    );
   }
 
   void _spliceBars(

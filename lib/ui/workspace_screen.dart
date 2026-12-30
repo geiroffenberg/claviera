@@ -1315,6 +1315,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
             final count = int.tryParse(input);
             if (action != 'pasteBefore' &&
                 action != 'pasteAfter' &&
+                action != 'pasteVoices' &&
                 (count == null || count < 1 || count > 100000)) {
               update(() => error = 'Enter a number from 1 to 100000.');
               return;
@@ -1379,6 +1380,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                             : () => choose('pasteAfter'),
                         child: const Text('Paste after'),
                       ),
+                      OutlinedButton(
+                        onPressed: barClipboard == null
+                            ? null
+                            : () => choose('pasteVoices'),
+                        child: const Text('Paste voices'),
+                      ),
                     ],
                   ),
                   if (barClipboard != null)
@@ -1401,6 +1408,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     );
     if (choice == null || !mounted) return;
     final (action, count) = choice;
+    if (action == 'pasteVoices') {
+      await _pasteVoices(measure, barClipboard!);
+      return;
+    }
     if (action == 'delete' || action == 'cut') {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -1470,6 +1481,104 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         context,
       ).showSnackBar(SnackBar(content: Text('$count bar(s) copied.')));
     }
+  }
+
+  Future<void> _pasteVoices(int measure, BarClipboard clipboard) async {
+    if (measure + clipboard.count > editor.measureCount) {
+      _perform(
+        () => throw const EditException(
+          'The copied bars do not fit in the score.',
+        ),
+      );
+      return;
+    }
+    final chosen = <Voice>{};
+    final range = clipboard.count == 1
+        ? 'bar ${measure + 1}'
+        : 'bars ${measure + 1}–${measure + clipboard.count}';
+    final voices = await showDialog<Set<Voice>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Paste voices'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Choose voices to replace in $range.'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final voice in Voice.values)
+                      FilterChip(
+                        label: Text('V${voice.index + 1}'),
+                        selected: chosen.contains(voice),
+                        onSelected: (selected) => update(() {
+                          if (selected) {
+                            chosen.add(voice);
+                          } else {
+                            chosen.remove(voice);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'An empty copied voice clears that voice in the destination.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: chosen.isEmpty
+                  ? null
+                  : () => Navigator.pop(context, Set<Voice>.of(chosen)),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || voices == null) return;
+    final names = Voice.values
+        .where(voices.contains)
+        .map((voice) => 'V${voice.index + 1}')
+        .join(', ');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Replace voices?'),
+        content: Text(
+          'Replace $names in $range with the copied voices? '
+          'Existing contents in those voices will be removed. You can undo this.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Replace'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    _perform(() {
+      editor.pasteVoices(measure, clipboard, voices);
+      selectedId = null;
+      pitchIndex = 0;
+      replaceSelectedRest = false;
+    });
   }
 
   Future<void> _setBarRepeats(int measure) async {

@@ -125,6 +125,134 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('paste voices requires a selection and confirmation', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(900, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const ClavieraApp());
+    ScoreViewport viewport() =>
+        tester.widget<ScoreViewport>(find.byType(ScoreViewport));
+    final canvas = find.byKey(const ValueKey('score-canvas'));
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(160, 115));
+    await tester.pumpAndSettle();
+
+    Future<void> openBarEditor() async {
+      await tester.tap(find.byTooltip('Bar menu'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Edit bars'));
+      await tester.tap(find.text('Edit bars'));
+      await tester.pumpAndSettle();
+    }
+
+    await openBarEditor();
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, 'Paste voices'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.ensureVisible(find.text('Copy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Next bar'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(440, 105));
+    await tester.pumpAndSettle();
+    final original =
+        viewport().score.measures[1].events.first.pitches.single.midiNote;
+    final copied =
+        viewport().score.measures[0].events.first.pitches.single.midiNote;
+    expect(original, isNot(copied));
+
+    Future<void> selectVoice() async {
+      await openBarEditor();
+      await tester.ensureVisible(find.text('Paste voices'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Paste voices'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Continue'))
+            .onPressed,
+        isNull,
+      );
+      expect(find.text('Choose voices to replace in bar 2.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilterChip, 'V1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Replace voices?'), findsOneWidget);
+    }
+
+    await selectVoice();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      viewport().score.measures[1].events.first.pitches.single.midiNote,
+      original,
+    );
+    await selectVoice();
+    await tester.tap(find.text('Replace'));
+    await tester.pumpAndSettle();
+    expect(
+      viewport().score.measures[1].events.first.pitches.single.midiNote,
+      copied,
+    );
+    await tester.scrollUntilVisible(
+      find.byTooltip('Undo'),
+      200,
+      scrollable: find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(
+      viewport().score.measures[1].events.first.pitches.single.midiNote,
+      original,
+    );
+  });
+
+  testWidgets('voice paste dialogs fit a compact landscape screen', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(568, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const ClavieraApp());
+    Future<void> openBarEditor() async {
+      await tester.tap(find.byTooltip('Bar menu'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Edit bars'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit bars'));
+      await tester.pumpAndSettle();
+    }
+
+    await openBarEditor();
+    await tester.ensureVisible(find.text('Copy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    await openBarEditor();
+    await tester.ensureVisible(find.text('Paste voices'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paste voices'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'V1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replace voices?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('getting started is accessible and scrollable in landscape', (
     tester,
   ) async {
