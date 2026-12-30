@@ -1,6 +1,8 @@
 import '../editor/score_editor.dart';
 import '../models/score.dart';
 
+const graceDurationMs = 60;
+
 class FermataHolds {
   FermataHolds(List<VoiceEvent> events, (int, int) span) {
     final byEnd = <int, int>{};

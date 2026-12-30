@@ -54,6 +54,197 @@ List<MidiMessage> parseMidi(Uint8List bytes) {
 }
 
 void main() {
+  test(
+    'MIDI exports grace notes before the beat and adds an initial lead-in',
+    () {
+      final editor = ScoreEditor(blankScore);
+      const c = Pitch(diatonicStep: 28, midiNote: 60);
+      const d = Pitch(diatonicStep: 29, midiNote: 62);
+      final first = editor.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+      );
+      editor.setGracePitch(first, d);
+      final second = editor.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+      );
+      editor.setGracePitch(second, d);
+      final messages = parseMidi(MidiExport.encode(editor, 120));
+      expect(
+        messages
+            .where((m) => m.status & 0xf0 == 0x90)
+            .map((m) => (m.tick, m.data[0])),
+        [(0, 62), (115, 60), (960, 62), (1075, 60)],
+      );
+      expect(
+        messages
+            .where((m) => m.status & 0xf0 == 0x80 && m.data[0] == 62)
+            .map((m) => m.tick),
+        [115, 1075],
+      );
+      expect(messages.last.tick, 2035);
+    },
+  );
+
+  test('MIDI grace duration uses the tempo before a tempo-change boundary', () {
+    final editor = ScoreEditor(blankScore);
+    const c = Pitch(diatonicStep: 28, midiNote: 60);
+    const d = Pitch(diatonicStep: 29, midiNote: 62);
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 3840,
+      pitch: c,
+    );
+    final id = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+    );
+    editor.setGracePitch(id, d);
+    editor.setMeasureTempo(1, 60);
+    final messages = parseMidi(MidiExport.encode(editor, 120));
+    expect(
+      messages
+          .where((m) => m.status & 0xf0 == 0x90)
+          .map((m) => (m.tick, m.data[0])),
+      [(0, 60), (3725, 62), (3840, 60)],
+    );
+    expect(messages.where((m) => m.status == 0xff51).map((m) => m.tick), [
+      0,
+      3840,
+    ]);
+  });
+
+  test('MIDI grace timing crosses a tempo change and repeats', () {
+    final editor = ScoreEditor(blankScore);
+    const c = Pitch(diatonicStep: 28, midiNote: 60);
+    const d = Pitch(diatonicStep: 29, midiNote: 62);
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 3840,
+      pitch: c,
+    );
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 120,
+      pitch: c,
+    );
+    final id = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+    );
+    editor.setGracePitch(id, d);
+    editor.setMeasureTempo(1, 240);
+    editor.setMeasureRepeats(1, start: false, end: true);
+    final messages = parseMidi(MidiExport.encode(editor, 120));
+    final starts = messages.where((m) => m.status & 0xf0 == 0x90).toList();
+    expect(starts.where((m) => m.data[0] == 62).map((m) => m.tick), [
+      3785,
+      11465,
+    ]);
+    expect(
+      messages
+          .where((m) => m.status & 0xf0 == 0x80 && m.data[0] == 62)
+          .map((m) => m.tick),
+      [3960, 11640],
+    );
+  });
+
+  test(
+    'MIDI keeps overlapping grace and preceding notes of the same pitch',
+    () {
+      final editor = ScoreEditor(blankScore);
+      const c = Pitch(diatonicStep: 28, midiNote: 60);
+      editor.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+      );
+      final id = editor.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+      );
+      editor.setGracePitch(id, c);
+      final messages = parseMidi(MidiExport.encode(editor, 120));
+      final attacks = messages.where((m) => m.status & 0xf0 == 0x90).toList();
+      expect(attacks.map((m) => m.tick), [0, 845, 960]);
+      expect(attacks[0].status, isNot(attacks[1].status));
+      final atBeat = messages
+          .where(
+            (m) =>
+                m.tick == 960 &&
+                (m.status & 0xf0 == 0x80 || m.status & 0xf0 == 0x90),
+          )
+          .toList();
+      expect(atBeat.map((m) => m.status & 0xf0), [0x80, 0x80, 0x90]);
+    },
+  );
+
+  test('MIDI adds a partial lead-in for an early grace note', () {
+    final editor = ScoreEditor(blankScore);
+    const c = Pitch(diatonicStep: 28, midiNote: 60);
+    const d = Pitch(diatonicStep: 29, midiNote: 62);
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 120,
+      pitch: c,
+    );
+    final id = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+    );
+    editor.setGracePitch(id, d);
+    final messages = parseMidi(MidiExport.encode(editor, 240));
+    final attacks = messages.where((m) => m.status & 0xf0 == 0x90).toList();
+    expect(attacks.map((m) => (m.tick, m.data[0])), [
+      (0, 62),
+      (110, 60),
+      (230, 60),
+    ]);
+  });
+
+  test('MIDI preserves the lead-in when a grace note repeats', () {
+    final editor = ScoreEditor(blankScore);
+    const c = Pitch(diatonicStep: 28, midiNote: 60);
+    const d = Pitch(diatonicStep: 29, midiNote: 62);
+    final id = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 3840,
+      pitch: c,
+    );
+    editor.setGracePitch(id, d);
+    editor.setMeasureRepeats(0, start: false, end: true);
+    final messages = parseMidi(MidiExport.encode(editor, 120));
+    expect(
+      messages
+          .where((m) => m.status & 0xf0 == 0x90)
+          .map((m) => (m.tick, m.data[0])),
+      [(0, 62), (115, 60), (3840, 62), (3955, 60)],
+    );
+    expect(messages.where((m) => m.status == 0xff51).map((m) => m.tick), [
+      0,
+      3955,
+    ]);
+  });
+
   test('playback and MIDI follow carried accidentals, including ornaments', () {
     final editor = ScoreEditor(blankScore);
     editor.append(

@@ -140,6 +140,28 @@ class PlaybackPlan {
       for (final event in timeline.soundingEvents.where(
         (event) => event.start >= span.$1 && event.end <= span.$2,
       )) {
+        final grace = event.gracePitch;
+        if (grace != null) {
+          if (grace.midiNote < 10 || grace.midiNote > 127) {
+            throw StateError(
+              'MIDI note ${grace.midiNote} is outside the sample playback range (10–127).',
+            );
+          }
+          final end = outputTime(event.start);
+          notes.add(
+            PlaybackNote(
+              grace.midiNote,
+              end - graceDurationMs,
+              end,
+              volume: articulatedVelocity(
+                event,
+                dynamics.hasExpression || hasAccents
+                    ? dynamics.velocityAt(event.start)
+                    : 127,
+              ),
+            ),
+          );
+        }
         for (var i = 0; i < event.pitches.length; i++) {
           final pitch = event.pitches[i];
           final start = event.start + (offsets[(event.id, i)] ?? 0);
@@ -187,7 +209,22 @@ class PlaybackPlan {
       }
       elapsed += millis(span.$2) - base + heldMillis(span.$2);
     }
-    durationMs = elapsed.round();
+    final leadMs = notes.fold<int>(
+      0,
+      (lead, note) => math.max(lead, -note.startMs),
+    );
+    if (leadMs > 0) {
+      for (var i = 0; i < notes.length; i++) {
+        final note = notes[i];
+        notes[i] = PlaybackNote(
+          note.midi,
+          note.startMs + leadMs,
+          note.endMs + leadMs,
+          volume: note.volume,
+        );
+      }
+    }
+    durationMs = elapsed.round() + leadMs;
     final playing = <(PlaybackSegment, int)>{};
     var currentMeasure = 0;
     final times = changesByTime.keys.toList()..sort();
@@ -196,14 +233,14 @@ class PlaybackPlan {
       currentMeasure = change.measure ?? currentMeasure;
       playing.removeAll(change.removes);
       playing.addAll(change.adds);
-      if (time < durationMs) {
+      if (time + leadMs < durationMs) {
         final pitches = <PlaybackSegment, Set<int>>{};
         for (final (segment, pitch) in playing) {
           pitches.putIfAbsent(segment, () => <int>{}).add(pitch);
         }
         _frames.add(
           PlaybackFrame(
-            time,
+            time + leadMs,
             currentMeasure,
             Set.unmodifiable(pitches.keys),
             Map.unmodifiable({

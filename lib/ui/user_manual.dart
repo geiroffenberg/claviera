@@ -159,9 +159,9 @@ void showUserManual(BuildContext context) {
           'Grace note',
           'Add one slashed grace note to a selected note or chord. In Edit '
               'mode, tap and drag it to change pitch, use accidentals, or '
-              'delete it without deleting the main note. It is saved and '
-              'included in PDF and MusicXML, but does not sound in playback '
-              'or MIDI.',
+              'delete it without deleting the main note. It is saved, included '
+              'in PDF and MusicXML, and plays 60 ms before the main note in '
+              'playback and MIDI export.',
         ),
         ([_symbol('\uE4A2', music: true)], 'Staccato', 'Shorten the note.'),
         (

@@ -30,6 +30,8 @@ class MidiExport {
     ];
     final usedChannels = <int>{};
     final notes = <(int, int, int, Voice, int)>[];
+    final graceNotes = <(int, int, Voice, int)>[];
+    final tempos = <(int, int)>[];
     var offset = 0;
 
     void metadata(int outputTick, int measure) {
@@ -44,6 +46,7 @@ class MidiExport {
       if (tempo < 30 || tempo > 240) {
         throw StateError('Invalid tempo for MIDI export: $tempo.');
       }
+      tempos.add((outputTick, tempo));
       final micros = (60000000 / tempo).round();
       final time = editor.timeAt(measure);
       if (time.beats > 255) {
@@ -90,6 +93,15 @@ class MidiExport {
       }
       for (final event in timeline.soundingEvents) {
         if (event.start < span.$1 || event.end > span.$2) continue;
+        final grace = event.gracePitch;
+        if (grace != null) {
+          graceNotes.add((
+            outputTick(event.start),
+            grace.midiNote,
+            event.voice,
+            articulatedVelocity(event, dynamics.velocityAt(event.start)),
+          ));
+        }
         for (var i = 0; i < event.pitches.length; i++) {
           final pitch = event.pitches[i];
           final start = event.start + (offsets[(event.id, i)] ?? 0);
@@ -120,6 +132,43 @@ class MidiExport {
         }
       }
       offset += span.$2 - span.$1 + holds.extraTicksAt(span.$2);
+    }
+    var leadTicks = 0;
+    for (final (end, pitch, voice, volume) in graceNotes) {
+      var tick = end.toDouble();
+      var remaining = graceDurationMs.toDouble();
+      for (var i = tempos.length - 1; i >= 0; i--) {
+        final (at, bpm) = tempos[i];
+        if (at >= tick && i > 0) continue;
+        final ticksPerMs = bpm * ticksPerQuarter / 60000;
+        final available = (tick - at) / ticksPerMs;
+        if (i == 0 || remaining <= available) {
+          tick -= remaining * ticksPerMs;
+          break;
+        }
+        remaining -= available;
+        tick = at.toDouble();
+      }
+      final start = tick.round();
+      if (-start > leadTicks) leadTicks = -start;
+      notes.add((start, end, pitch, voice, volume));
+    }
+    if (leadTicks > 0) {
+      for (var i = 0; i < events.length; i++) {
+        final event = events[i];
+        if (event.tick > 0) {
+          events[i] = _MidiEvent(
+            event.tick + leadTicks,
+            event.order,
+            event.bytes,
+          );
+        }
+      }
+      for (var i = 0; i < notes.length; i++) {
+        final (start, end, pitch, voice, volume) = notes[i];
+        notes[i] = (start + leadTicks, end + leadTicks, pitch, voice, volume);
+      }
+      offset += leadTicks;
     }
     notes.sort((a, b) {
       final start = a.$1.compareTo(b.$1);

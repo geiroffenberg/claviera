@@ -66,6 +66,169 @@ const fixture = Score(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'grace notes play 60 ms before their attack without moving later beats',
+    () {
+      final editor = ScoreEditor(
+        const Score(
+          title: '',
+          beatsPerMeasure: 4,
+          beatUnit: 4,
+          measures: [Measure(), Measure()],
+        ),
+      );
+      final first = editor.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+      );
+      editor.setGracePitch(first, sharp);
+      final next = editor.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+      );
+      editor.addPitch(next, const Pitch(diatonicStep: 30, midiNote: 64));
+      editor.setGracePitch(next, sharp);
+      final plan = PlaybackPlan(editor, 120);
+      expect(plan.notes.map((note) => (note.midi, note.startMs, note.endMs)), [
+        (61, 0, 60),
+        (60, 60, 560),
+        (61, 500, 560),
+        (60, 560, 1060),
+        (64, 560, 1060),
+      ]);
+      expect(plan.durationMs, 1060);
+      expect(plan.frameAt(60)!.playingPitches.values.single, {0});
+      expect(plan.frameAt(560)!.playingPitches.values.single, {0, 1});
+    },
+  );
+
+  test('grace timing follows tempo changes and playback from a later bar', () {
+    final editor = ScoreEditor(
+      const Score(
+        title: '',
+        beatsPerMeasure: 4,
+        beatUnit: 4,
+        measures: [Measure(), Measure()],
+      ),
+    );
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 3840,
+      pitch: c,
+    );
+    final id = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+    );
+    editor.setGracePitch(id, sharp);
+    editor.setMeasureTempo(1, 60);
+    final full = PlaybackPlan(editor, 120);
+    expect(full.notes.map((note) => (note.midi, note.startMs, note.endMs)), [
+      (60, 0, 2000),
+      (61, 1940, 2000),
+      (60, 2000, 3000),
+    ]);
+    final later = PlaybackPlan(editor, 120, startMeasure: 1);
+    expect(later.notes.map((note) => (note.midi, note.startMs, note.endMs)), [
+      (61, 0, 60),
+      (60, 60, 1060),
+    ]);
+    expect(later.frameAt(60)!.measure, 1);
+  });
+
+  test('grace notes repeat with their parent', () {
+    final editor = ScoreEditor(
+      const Score(
+        title: '',
+        beatsPerMeasure: 4,
+        beatUnit: 4,
+        measures: [Measure()],
+      ),
+    );
+    final id = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 3840,
+      pitch: c,
+    );
+    editor.setGracePitch(id, sharp);
+    editor.setMeasureRepeats(0, start: false, end: true);
+    final plan = PlaybackPlan(editor, 120);
+    expect(plan.notes.map((note) => (note.midi, note.startMs, note.endMs)), [
+      (61, 0, 60),
+      (60, 60, 2060),
+      (61, 2000, 2060),
+      (60, 2060, 4060),
+    ]);
+  });
+
+  test('an early grace adds only the lead-in needed for its full duration', () {
+    final editor = ScoreEditor(
+      const Score(
+        title: '',
+        beatsPerMeasure: 4,
+        beatUnit: 4,
+        measures: [Measure()],
+      ),
+    );
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 120,
+      pitch: c,
+    );
+    final id = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+    );
+    editor.setGracePitch(id, sharp);
+    final plan = PlaybackPlan(editor, 240);
+    expect(plan.notes.map((note) => (note.midi, note.startMs, note.endMs)), [
+      (61, 0, 60),
+      (60, 29, 60),
+      (60, 60, 310),
+    ]);
+  });
+
+  test('a tied note plays its grace only once', () {
+    final editor = ScoreEditor(
+      const Score(
+        title: '',
+        beatsPerMeasure: 4,
+        beatUnit: 4,
+        measures: [Measure()],
+      ),
+    );
+    final id = editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+    );
+    editor.setGracePitch(id, sharp);
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+      tieToPrevious: true,
+    );
+    final plan = PlaybackPlan(editor, 120);
+    expect(plan.notes.map((note) => (note.midi, note.startMs, note.endMs)), [
+      (61, 0, 60),
+      (60, 60, 1060),
+    ]);
+  });
+
   test('ornaments play the expected figures with key-aware neighbors', () {
     final editor = ScoreEditor(
       const Score(

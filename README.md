@@ -157,8 +157,8 @@ extracted or shared; it is not strong protection against payment bypass.
   (Pro). The slashed grace note is selected in Edit mode; drag it vertically
   or use the accidental buttons to change its pitch. Tap it to select it again
   or use Delete to remove it without deleting the main note. One grace note
-  is supported per note attack. It is saved and included in PDF and MusicXML,
-  but is visual only in the app and does not sound in playback or MIDI.
+  is supported per note attack. It is saved, included in PDF and MusicXML,
+  and played 60 ms before the main note in playback and MIDI export.
 - Select or enter a note, then use **Articulations** below Chord Stack to
   toggle staccato, staccatissimo, tenuto, portato, accent and marcato.
   Portato combines staccato and tenuto; a chord's marks apply to the whole

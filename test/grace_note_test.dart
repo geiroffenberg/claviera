@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:claviera/audio/midi_export.dart';
-import 'package:claviera/audio/score_playback.dart';
 import 'package:claviera/editor/score_editor.dart';
 import 'package:claviera/models/blank_score.dart';
 import 'package:claviera/models/score.dart';
@@ -25,7 +23,7 @@ const cSharp4 = Pitch(
 );
 
 void main() {
-  test('grace persists, undoes and does not change app audio', () {
+  test('grace persists and supports undo and redo', () {
     final editor = ScoreEditor(blankScore);
     final id = editor.append(
       voice: Voice.v1,
@@ -33,14 +31,7 @@ void main() {
       duration: 960,
       pitch: c4,
     );
-    final before = MidiExport.encode(editor, 120);
-    final notes = PlaybackPlan(
-      editor,
-      120,
-    ).notes.map((n) => n.toMap()).toList();
     editor.setGracePitch(id, cSharp4);
-    expect(MidiExport.encode(editor, 120), before);
-    expect(PlaybackPlan(editor, 120).notes.map((n) => n.toMap()), notes);
     final encoded = ProjectCodec.encode(
       Project(name: 'Grace', tempo: 120, editor: editor),
     );
