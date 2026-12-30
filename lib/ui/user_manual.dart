@@ -337,6 +337,8 @@ void showUserManual(BuildContext context) {
               'bars; Paste voices replaces selected voices in existing bars '
               'after confirmation. An empty copied voice clears that voice. '
               'Bars must have matching lengths and ties cannot cross the range. '
+              'Delete voices clears selected voices in this bar only; '
+              'ties crossing its boundaries must be edited first. '
               'Destination bar markings stay in place. The clipboard lasts '
               'for the current app session.',
         ),

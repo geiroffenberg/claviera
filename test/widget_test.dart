@@ -253,6 +253,89 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('delete voices selects only the current bar and confirms', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(568, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const ClavieraApp());
+    ScoreViewport viewport() =>
+        tester.widget<ScoreViewport>(find.byType(ScoreViewport));
+    final canvas = find.byKey(const ValueKey('score-canvas'));
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(160, 115));
+    await tester.pumpAndSettle();
+    expect(
+      viewport().score.measures[0].events.where((e) => !e.isRest),
+      hasLength(1),
+    );
+
+    Future<void> selectVoice() async {
+      await tester.tap(find.byTooltip('Bar menu'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Edit bars'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit bars'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Delete voices'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete voices'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose voices to delete in bar 1.'), findsOneWidget);
+      for (var i = 1; i <= 4; i++) {
+        expect(
+          tester
+              .widget<FilterChip>(find.widgetWithText(FilterChip, 'V$i'))
+              .selected,
+          isFalse,
+        );
+      }
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Continue'))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.widgetWithText(FilterChip, 'V1'));
+      await tester.tap(find.widgetWithText(FilterChip, 'V2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete voices?'), findsOneWidget);
+      expect(find.textContaining('Delete V1, V2 in bar 1?'), findsOneWidget);
+    }
+
+    await selectVoice();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      viewport().score.measures[0].events.where((e) => !e.isRest),
+      hasLength(1),
+    );
+    await selectVoice();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(viewport().score.measures, hasLength(4));
+    expect(
+      viewport().score.measures[0].events.where((e) => !e.isRest),
+      isEmpty,
+    );
+    await tester.scrollUntilVisible(
+      find.byTooltip('Undo'),
+      200,
+      scrollable: find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(
+      viewport().score.measures[0].events.where((e) => !e.isRest),
+      hasLength(1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('getting started is accessible and scrollable in landscape', (
     tester,
   ) async {

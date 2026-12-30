@@ -1316,6 +1316,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
             if (action != 'pasteBefore' &&
                 action != 'pasteAfter' &&
                 action != 'pasteVoices' &&
+                action != 'deleteVoices' &&
                 (count == null || count < 1 || count > 100000)) {
               update(() => error = 'Enter a number from 1 to 100000.');
               return;
@@ -1386,6 +1387,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                             : () => choose('pasteVoices'),
                         child: const Text('Paste voices'),
                       ),
+                      OutlinedButton(
+                        onPressed: () => choose('deleteVoices'),
+                        child: const Text('Delete voices'),
+                      ),
                     ],
                   ),
                   if (barClipboard != null)
@@ -1409,7 +1414,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     if (choice == null || !mounted) return;
     final (action, count) = choice;
     if (action == 'pasteVoices') {
-      await _pasteVoices(measure, barClipboard!);
+      await _editVoices(measure, clipboard: barClipboard!);
+      return;
+    }
+    if (action == 'deleteVoices') {
+      await _editVoices(measure);
       return;
     }
     if (action == 'delete' || action == 'cut') {
@@ -1483,8 +1492,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     }
   }
 
-  Future<void> _pasteVoices(int measure, BarClipboard clipboard) async {
-    if (measure + clipboard.count > editor.measureCount) {
+  Future<void> _editVoices(int measure, {BarClipboard? clipboard}) async {
+    if (clipboard != null && measure + clipboard.count > editor.measureCount) {
       _perform(
         () => throw const EditException(
           'The copied bars do not fit in the score.',
@@ -1493,20 +1502,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       return;
     }
     final chosen = <Voice>{};
-    final range = clipboard.count == 1
+    final range = clipboard == null || clipboard.count == 1
         ? 'bar ${measure + 1}'
         : 'bars ${measure + 1}–${measure + clipboard.count}';
     final voices = await showDialog<Set<Voice>>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: const Text('Paste voices'),
+          title: Text(clipboard == null ? 'Delete voices' : 'Paste voices'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Choose voices to replace in $range.'),
+                Text(
+                  'Choose voices to ${clipboard == null ? 'delete' : 'replace'} '
+                  'in $range.',
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1525,10 +1537,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                       ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'An empty copied voice clears that voice in the destination.',
-                ),
+                if (clipboard != null) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'An empty copied voice clears that voice in the destination.',
+                  ),
+                ],
               ],
             ),
           ),
@@ -1555,10 +1569,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Replace voices?'),
+        title: Text(clipboard == null ? 'Delete voices?' : 'Replace voices?'),
         content: Text(
-          'Replace $names in $range with the copied voices? '
-          'Existing contents in those voices will be removed. You can undo this.',
+          clipboard == null
+              ? 'Delete $names in $range? Other bars and voices will not be '
+                    'deleted. You can undo this.'
+              : 'Replace $names in $range with the copied voices? '
+                    'Existing contents in those voices will be removed. You can undo this.',
         ),
         actions: [
           TextButton(
@@ -1567,14 +1584,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Replace'),
+            child: Text(clipboard == null ? 'Delete' : 'Replace'),
           ),
         ],
       ),
     );
     if (!mounted || confirmed != true) return;
     _perform(() {
-      editor.pasteVoices(measure, clipboard, voices);
+      if (clipboard == null) {
+        editor.deleteVoices(measure, voices);
+      } else {
+        editor.pasteVoices(measure, clipboard, voices);
+      }
       selectedId = null;
       pitchIndex = 0;
       replaceSelectedRest = false;

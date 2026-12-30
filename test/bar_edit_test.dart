@@ -504,4 +504,157 @@ void main() {
       hasLength(2),
     );
   });
+
+  test('deleting selected voices affects only one bar and is undoable', () {
+    final editor = ScoreEditor(blankScore);
+    for (final measure in [0, 1, 2]) {
+      for (final voice in [Voice.v1, Voice.v2]) {
+        editor.append(
+          voice: voice,
+          staff: Staff.treble,
+          duration: 960,
+          pitch: c,
+          measure: measure,
+        );
+      }
+    }
+    final tuplet = editor.insertTuplet(
+      voice: Voice.v3,
+      staff: Staff.treble,
+      tuplet: const Tuplet.triplet(),
+      value: NoteValue.eighth,
+      measure: 1,
+    );
+    editor.replaceRest(tuplet, 320, d, Staff.treble);
+    editor.setBarNote(1, 'Keep');
+    editor.setSectionMarker(1, true);
+    editor.setDynamic(editor.measureStart(1), DynamicMark.p);
+    String saved() => ProjectCodec.encode(
+      Project(name: 'Delete', tempo: 120, editor: editor),
+    );
+    final before = saved();
+    editor.deleteVoices(1, {Voice.v1, Voice.v3});
+    expect(editor.measureCount, 4);
+    for (final measure in [0, 2]) {
+      expect(
+        editor.score.measures[measure].events.where((event) => !event.isRest),
+        hasLength(2),
+      );
+    }
+    final bar = editor.score.measures[1];
+    expect(bar.events.where((event) => !event.isRest).map((e) => e.voice), [
+      Voice.v2,
+    ]);
+    expect(bar.events.where((event) => event.tuplet != null), isEmpty);
+    expect(bar.note, 'Keep');
+    expect(bar.sectionMarker, isTrue);
+    expect(bar.dynamics[0], DynamicMark.p);
+    final after = saved();
+    editor.undo();
+    expect(saved(), before);
+    editor.redo();
+    expect(saved(), after);
+    editor.deleteVoices(1, {Voice.v3});
+    editor.undo();
+    expect(saved(), before);
+  });
+
+  test('deleting voices protects ties, arpeggios and other sounding notes', () {
+    final tied = ScoreEditor(blankScore);
+    tied.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 4800,
+      pitch: c,
+      measure: 0,
+    );
+    expect(() => tied.deleteVoices(1, {}), throwsA(isA<EditException>()));
+    expect(
+      () => tied.deleteVoices(4, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    expect(
+      () => tied.deleteVoices(1, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    expect(tied.storedEventsFor(Voice.v1).first.duration, 4800);
+
+    final explicitTie = ScoreEditor(blankScore);
+    explicitTie.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 3840,
+      pitch: c,
+      measure: 0,
+    );
+    final continuation = explicitTie.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+      measure: 1,
+    );
+    explicitTie.toggleTieToPrevious(continuation);
+    explicitTie.append(
+      voice: Voice.v2,
+      staff: Staff.bass,
+      duration: 960,
+      pitch: d,
+      measure: 1,
+    );
+    expect(
+      () => explicitTie.deleteVoices(1, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    explicitTie.deleteVoices(1, {Voice.v2});
+    expect(explicitTie.eventById(continuation)!.tieFromPrevious, isTrue);
+
+    final editor = ScoreEditor(blankScore);
+    editor.append(
+      voice: Voice.v1,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: const Pitch(
+        diatonicStep: 28,
+        midiNote: 61,
+        accidental: Accidental.sharp,
+      ),
+      measure: 0,
+    );
+    editor.append(voice: Voice.v2, staff: Staff.treble, duration: 960);
+    final preserved = editor.append(
+      voice: Voice.v2,
+      staff: Staff.treble,
+      duration: 960,
+      pitch: c,
+    );
+    expect(editor.eventById(preserved)!.pitches.single.midiNote, 61);
+    editor.deleteVoices(0, {Voice.v1});
+    expect(editor.eventById(preserved)!.pitches.single.midiNote, 61);
+    expect(
+      editor.eventById(preserved)!.pitches.single.accidental,
+      Accidental.sharp,
+    );
+
+    final arpeggio = ScoreEditor(blankScore);
+    for (final voice in [Voice.v1, Voice.v2]) {
+      arpeggio.append(
+        voice: voice,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+        measure: 0,
+      );
+    }
+    arpeggio.setArpeggio(0, ArpeggioDirection.up);
+    expect(
+      () => arpeggio.deleteVoices(0, {Voice.v1}),
+      throwsA(isA<EditException>()),
+    );
+    expect(arpeggio.arpeggios, {0: ArpeggioDirection.up});
+    expect(
+      arpeggio.score.measures[0].events.where((e) => !e.isRest),
+      hasLength(2),
+    );
+  });
 }

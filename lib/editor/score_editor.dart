@@ -1168,6 +1168,106 @@ class ScoreEditor {
         'Copied voices have ties crossing the copied bar range.',
       );
     }
+    var nextGroupId = _events.fold<int>(
+      0,
+      (top, event) => math.max(top, event.tuplet?.groupId ?? 0),
+    );
+    final groups = <int, int>{};
+    _replaceVoices(
+      start,
+      clipboard.count,
+      voices,
+      action: 'paste',
+      insert: (firstTick, desired) {
+        for (final event in source) {
+          final sounding = clipboard._soundingPitches[event.id]!;
+          final key = keyAt(measureAtTick(firstTick + event.start));
+          final pitches = <Pitch>[];
+          for (var i = 0; i < event.pitches.length; i++) {
+            final pitch = event.pitches[i];
+            final midi = sounding[i];
+            final alteration =
+                midi - soundingMidi(pitch.diatonicStep, Accidental.natural, 0);
+            if (alteration < -1 || alteration > 1) {
+              throw const EditException(
+                'A copied pitch cannot be represented.',
+              );
+            }
+            final accidental =
+                pitch.accidental != Accidental.none &&
+                    soundingMidi(pitch.diatonicStep, pitch.accidental, 0) ==
+                        midi
+                ? pitch.accidental
+                : alteration == keyAlteration(key, pitch.diatonicStep)
+                ? Accidental.none
+                : switch (alteration) {
+                    -1 => Accidental.flat,
+                    1 => Accidental.sharp,
+                    _ => Accidental.natural,
+                  };
+            pitches.add(
+              Pitch(
+                diatonicStep: pitch.diatonicStep,
+                midiNote: midi,
+                accidental: accidental,
+              ),
+            );
+          }
+          final sourceTuplet = event.tuplet;
+          Tuplet? tuplet;
+          if (sourceTuplet != null) {
+            final group = groups.putIfAbsent(sourceTuplet.groupId, () {
+              if (nextGroupId >= 100000) {
+                throw const EditException(
+                  'No more tuplet groups can be added.',
+                );
+              }
+              return ++nextGroupId;
+            });
+            tuplet = Tuplet(
+              actual: sourceTuplet.actual,
+              normal: sourceTuplet.normal,
+              groupId: group,
+            );
+          }
+          final id = _nextId++;
+          _events.add(
+            VoiceEvent(
+              id: id,
+              start: firstTick + event.start,
+              duration: event.duration,
+              voice: event.voice,
+              staff: event.staff,
+              pitches: pitches,
+              articulations: event.articulations,
+              tieFromPrevious: event.tieFromPrevious,
+              tieToNext: event.tieToNext,
+              tuplet: tuplet,
+            ),
+          );
+          if (pitches.isNotEmpty) desired[id] = sounding;
+        }
+      },
+    );
+  }
+
+  void deleteVoices(int measure, Set<Voice> voices) {
+    _checkBarRange(measure, 1);
+    _replaceVoices(measure, 1, voices, action: 'deletion');
+  }
+
+  void _replaceVoices(
+    int start,
+    int count,
+    Set<Voice> voices, {
+    required String action,
+    void Function(int firstTick, Map<int, List<int>> desired)? insert,
+  }) {
+    if (voices.isEmpty) {
+      throw const EditException('Choose at least one voice.');
+    }
+    final firstTick = measureStart(start);
+    final endTick = measureStart(start + count);
     final replaced = _events.where(
       (event) =>
           voices.contains(event.voice) &&
@@ -1185,6 +1285,9 @@ class ScoreEditor {
         'Destination voices have notes or ties crossing the bar range.',
       );
     }
+    if (insert == null && !replaced.any((event) => !event.generatedRest)) {
+      return;
+    }
     final desired = <int, List<int>>{
       for (final event in _resolvedEvents())
         if (!voices.contains(event.voice) &&
@@ -1193,11 +1296,6 @@ class ScoreEditor {
             !event.isRest)
           event.id: [for (final pitch in event.pitches) pitch.midiNote],
     };
-    var nextGroupId = _events.fold<int>(
-      0,
-      (top, event) => math.max(top, event.tuplet?.groupId ?? 0),
-    );
-    final groups = <int, int>{};
     _commit(() {
       _events.removeWhere(
         (event) =>
@@ -1205,74 +1303,12 @@ class ScoreEditor {
             event.start >= firstTick &&
             event.start < endTick,
       );
-      for (final event in source) {
-        final sounding = clipboard._soundingPitches[event.id]!;
-        final key = keyAt(measureAtTick(firstTick + event.start));
-        final pitches = <Pitch>[];
-        for (var i = 0; i < event.pitches.length; i++) {
-          final pitch = event.pitches[i];
-          final midi = sounding[i];
-          final alteration =
-              midi - soundingMidi(pitch.diatonicStep, Accidental.natural, 0);
-          if (alteration < -1 || alteration > 1) {
-            throw const EditException('A copied pitch cannot be represented.');
-          }
-          final accidental =
-              pitch.accidental != Accidental.none &&
-                  soundingMidi(pitch.diatonicStep, pitch.accidental, 0) == midi
-              ? pitch.accidental
-              : alteration == keyAlteration(key, pitch.diatonicStep)
-              ? Accidental.none
-              : switch (alteration) {
-                  -1 => Accidental.flat,
-                  1 => Accidental.sharp,
-                  _ => Accidental.natural,
-                };
-          pitches.add(
-            Pitch(
-              diatonicStep: pitch.diatonicStep,
-              midiNote: midi,
-              accidental: accidental,
-            ),
-          );
-        }
-        final sourceTuplet = event.tuplet;
-        Tuplet? tuplet;
-        if (sourceTuplet != null) {
-          final group = groups.putIfAbsent(sourceTuplet.groupId, () {
-            if (nextGroupId >= 100000) {
-              throw const EditException('No more tuplet groups can be added.');
-            }
-            return ++nextGroupId;
-          });
-          tuplet = Tuplet(
-            actual: sourceTuplet.actual,
-            normal: sourceTuplet.normal,
-            groupId: group,
-          );
-        }
-        final id = _nextId++;
-        _events.add(
-          VoiceEvent(
-            id: id,
-            start: firstTick + event.start,
-            duration: event.duration,
-            voice: event.voice,
-            staff: event.staff,
-            pitches: pitches,
-            articulations: event.articulations,
-            tieFromPrevious: event.tieFromPrevious,
-            tieToNext: event.tieToNext,
-            tuplet: tuplet,
-          ),
-        );
-        if (pitches.isNotEmpty) desired[id] = sounding;
-      }
+      insert?.call(firstTick, desired);
       if (_arpeggios.keys.any(
         (tick) => tick >= firstTick && tick < endTick && pitchCountAt(tick) < 2,
       )) {
-        throw const EditException(
-          'The paste would leave an arpeggio without enough notes. '
+        throw EditException(
+          'The $action would leave an arpeggio without enough notes. '
           'Edit the arpeggio first.',
         );
       }

@@ -116,6 +116,8 @@ extracted or shared; it is not strong protection against payment bypass.
   **Paste voices** replaces selected voices in existing bars after confirmation;
   an empty copied voice clears that destination voice. Copied and destination
   bars must have matching lengths, and ties cannot cross the pasted range.
+  **Delete voices** clears selected voices in the selected bar after confirmation;
+  voices tied across its boundaries must be edited first.
   Existing bar markings remain in place. All these actions support Undo and
   Redo. Whole-bar edits include all voices and markings and preserve the
   effective key, meter and tempo, adding change markings where needed. The bar
