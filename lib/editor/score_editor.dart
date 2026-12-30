@@ -874,17 +874,14 @@ class ScoreEditor {
     throw const EditException('The accidentals could not be preserved.');
   }
 
-  /// Transposes every note and the key signatures by [semitones], spelling
-  /// the notes for the new key (C major up one semitone gives D♭ major).
-  void transposeScore(int semitones) {
-    if (semitones == 0) return;
-    final keys = [_key, ..._keys.values];
+  int _transpositionFifths(int semitones, List<int> keys, int preferredKey) {
     final base = ((7 * semitones) % 12 + 12) % 12;
     int? fifths;
     for (final candidate in [base - 12, base, base + 12]) {
       if (keys.any((k) => (k + candidate).abs() > 7)) continue;
       final better =
-          fifths == null || (_key + candidate).abs() < (_key + fifths).abs();
+          fifths == null ||
+          (preferredKey + candidate).abs() < (preferredKey + fifths).abs();
       if (better) fifths = candidate;
     }
     if (fifths == null) {
@@ -892,6 +889,10 @@ class ScoreEditor {
         'The key signatures would need more than seven sharps or flats.',
       );
     }
+    return fifths;
+  }
+
+  int _transpositionSteps(int semitones, int fifths) {
     const major = [0, 2, 4, 5, 7, 9, 11];
     int semis(int steps) => 12 * ((steps - steps % 7) ~/ 7) + major[steps % 7];
     final base7 = (4 * fifths) % 7;
@@ -902,20 +903,19 @@ class ScoreEditor {
         shift = steps;
       }
     }
-    final resolved = {for (final e in _resolvedEvents()) e.id: e};
-    final newKeys = {for (final e in _keys.entries) e.key: e.value + fifths};
-    final newKey = _key + fifths;
-    int keyFor(int measure) {
-      var key = newKey;
-      for (var i = 0; i <= measure; i++) {
-        key = newKeys[i] ?? key;
-      }
-      return key;
-    }
+    return shift;
+  }
 
+  (Map<VoiceEvent, VoiceEvent>, Map<int, List<int>>) _transposedEvents(
+    Iterable<VoiceEvent> events,
+    int semitones,
+    int shift,
+    int Function(int measure) keyFor,
+  ) {
+    final resolved = {for (final e in _resolvedEvents()) e.id: e};
     final desired = <int, List<int>>{};
     final moved = <VoiceEvent, VoiceEvent>{};
-    for (final event in _events) {
+    for (final event in events) {
       if (event.generatedRest || event.isRest) continue;
       final pitches = <Pitch>[];
       final sounding = <int>[];
@@ -955,9 +955,80 @@ class ScoreEditor {
       desired[event.id] = sounding;
       moved[event] = event.copyWith(pitches: pitches);
     }
+    return (moved, desired);
+  }
+
+  /// Transposes every note and the key signatures by [semitones], spelling
+  /// the notes for the new key (C major up one semitone gives D♭ major).
+  void transposeScore(int semitones) {
+    if (semitones == 0) return;
+    final fifths = _transpositionFifths(semitones, [
+      _key,
+      ..._keys.values,
+    ], _key);
+    final shift = _transpositionSteps(semitones, fifths);
+    final newKeys = {for (final e in _keys.entries) e.key: e.value + fifths};
+    final newKey = _key + fifths;
+    int keyFor(int measure) {
+      var key = newKey;
+      for (var i = 0; i <= measure; i++) {
+        key = newKeys[i] ?? key;
+      }
+      return key;
+    }
+
+    final (moved, desired) = _transposedEvents(
+      _events,
+      semitones,
+      shift,
+      keyFor,
+    );
     _commit(() {
       _key = newKey;
       _keys = newKeys;
+      for (final entry in moved.entries) {
+        _replace(entry.key, entry.value);
+      }
+      _pinSounds(desired);
+    });
+  }
+
+  /// Transposes all voices in one bar without changing its key signature.
+  void transposeBar(int measure, int semitones) {
+    if (measure < 0 || measure >= _measureCount) {
+      throw const EditException('Invalid bar.');
+    }
+    if (semitones == 0) return;
+    final start = measureStart(measure);
+    final end = measureStart(measure + 1);
+    final moving = [
+      for (final event in _events)
+        if (!event.isRest && event.start < end && event.end > start) event,
+    ];
+    for (final event in moving) {
+      if (event.start < start ||
+          event.end > end ||
+          (event.tieFromPrevious && event.start == start) ||
+          (event.tieToNext && event.end == end)) {
+        throw const EditException(
+          'Notes tied across the bar line cannot be transposed.',
+        );
+      }
+    }
+    if (moving.isEmpty) return;
+    if (semitones.abs() > 87) {
+      throw const EditException('The notes would go outside the piano range.');
+    }
+    final key = keyAt(measure);
+    final fifths = _transpositionFifths(semitones, [key], key);
+    final shift = _transpositionSteps(semitones, fifths);
+    final (moved, desired) = _transposedEvents(
+      moving,
+      semitones,
+      shift,
+      (_) => key,
+    );
+    _commit(() {
       for (final entry in moved.entries) {
         _replace(entry.key, entry.value);
       }

@@ -168,4 +168,163 @@ void main() {
       expect(only(e, 0).midiNote, 77);
     });
   });
+
+  group('transpose bar', () {
+    test('transposes every voice by semitones without changing other bars', () {
+      final e = ScoreEditor(blankScore);
+      e.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: g,
+        measure: 0,
+      );
+      final chord = e.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: const Pitch(diatonicStep: 33, midiNote: 69),
+        measure: 1,
+      );
+      e.addPitch(chord, c);
+      e.addPitch(chord, const Pitch(diatonicStep: 30, midiNote: 64));
+      e.setArticulations(chord, {Articulation.staccato});
+      e.append(
+        voice: Voice.v3,
+        staff: Staff.bass,
+        duration: 960,
+        pitch: const Pitch(diatonicStep: 22, midiNote: 50),
+        measure: 1,
+      );
+      e.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+        measure: 2,
+      );
+      e.setSectionMarker(1, true);
+      e.setDynamic(e.measureStart(1), DynamicMark.p);
+      e.transposeBar(1, 3);
+      final bar = e.score.measures[1];
+      final pitches = bar.events
+          .singleWhere((event) => event.voice == Voice.v1)
+          .pitches;
+      expect(pitches.map((p) => (p.diatonicStep, p.midiNote, p.accidental)), [
+        (35, 72, Accidental.none),
+        (30, 63, Accidental.flat),
+        (32, 67, Accidental.none),
+      ]);
+      expect(midi(e, Voice.v3, 1), [53]);
+      expect(midi(e, Voice.v1, 0), [67]);
+      expect(midi(e, Voice.v1, 2), [60]);
+      expect(bar.events.first.articulations, {Articulation.staccato});
+      expect(bar.sectionMarker, isTrue);
+      expect(bar.dynamics[0], DynamicMark.p);
+      expect(e.score.keySignature, 0);
+      expect(e.keyChanges, isEmpty);
+      e.undo();
+      expect(midi(e, Voice.v1, 1), [69, 60, 64]);
+      e.redo();
+      expect(midi(e, Voice.v1, 1), [72, 63, 67]);
+      e.transposeBar(1, -3);
+      expect(midi(e, Voice.v1, 1), [69, 60, 64]);
+      expect(
+        e.score.measures[1].events
+            .singleWhere((event) => event.voice == Voice.v1)
+            .pitches
+            .map((pitch) => pitch.accidental),
+        [Accidental.none, Accidental.none, Accidental.none],
+      );
+      e.transposeBar(1, 12);
+      expect(midi(e, Voice.v1, 1), [81, 72, 76]);
+    });
+
+    test('uses the existing key and preserves carried accidentals', () {
+      final e = ScoreEditor(blankScore);
+      e.setMeasureSignatures(1, key: 1);
+      e.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: const Pitch(diatonicStep: 30, midiNote: 64),
+        measure: 1,
+      );
+      e.transposeBar(1, 1);
+      final pitch = e.score.measures[1].events.first.pitches.single;
+      expect(
+        (pitch.diatonicStep, pitch.midiNote, pitch.accidental),
+        (31, 65, Accidental.natural),
+      );
+      expect(e.keyAt(1), 1);
+
+      final carry = ScoreEditor(blankScore);
+      carry.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: const Pitch(
+          diatonicStep: 28,
+          midiNote: 61,
+          accidental: Accidental.sharp,
+        ),
+      );
+      carry.append(voice: Voice.v2, staff: Staff.treble, duration: 960);
+      carry.append(
+        voice: Voice.v2,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+      );
+      expect(midi(carry, Voice.v2, 0), [61]);
+      carry.transposeBar(0, 3);
+      expect(midi(carry, Voice.v1, 0), [64]);
+      expect(midi(carry, Voice.v2, 0), [64]);
+    });
+
+    test('rejects boundary ties and out-of-range notes without changes', () {
+      final tied = ScoreEditor(blankScore);
+      tied.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 4800,
+        pitch: c,
+        measure: 0,
+      );
+      expect(() => tied.transposeBar(0, 1), throwsA(isA<EditException>()));
+      expect(() => tied.transposeBar(1, 1), throwsA(isA<EditException>()));
+      expect(midi(tied, Voice.v1, 0), [60]);
+      expect(midi(tied, Voice.v1, 1), [60]);
+
+      final separate = ScoreEditor(blankScore);
+      separate.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 3840,
+        pitch: c,
+        measure: 0,
+      );
+      final next = separate.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: c,
+        measure: 1,
+      );
+      separate.toggleTieToPrevious(next);
+      expect(() => separate.transposeBar(1, 1), throwsA(isA<EditException>()));
+      expect(separate.eventById(next)!.tieFromPrevious, isTrue);
+
+      final high = ScoreEditor(blankScore);
+      high.append(
+        voice: Voice.v1,
+        staff: Staff.treble,
+        duration: 960,
+        pitch: const Pitch(diatonicStep: 56, midiNote: 108),
+      );
+      expect(() => high.transposeBar(0, 1), throwsA(isA<EditException>()));
+      expect(() => high.transposeBar(4, 1), throwsA(isA<EditException>()));
+      expect(midi(high, Voice.v1, 0), [108]);
+    });
+  });
 }

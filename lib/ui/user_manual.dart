@@ -326,6 +326,12 @@ void showUserManual(BuildContext context) {
           'Move the active voice in this bar by staff steps or octaves.',
         ),
         (
+          [_icon(Icons.swap_vert)],
+          'Transpose bar',
+          'Move all voices in this bar by semitones without changing the key '
+              'signature. Notes tied across bar lines must be edited first.',
+        ),
+        (
           [_icon(Icons.notes)],
           'Bar note',
           'Add text below the bar, such as lyrics or a reminder.',

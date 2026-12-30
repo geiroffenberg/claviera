@@ -122,6 +122,10 @@ extracted or shared; it is not strong protection against payment bypass.
   Redo. Whole-bar edits include all voices and markings and preserve the
   effective key, meter and tempo, adding change markings where needed. The bar
   clipboard lasts for the current app session.
+- Choose **Transpose bar** in bar settings to move all voices in that bar by
+  semitones, using accidentals without changing the key signature. Enter an
+  interval such as `3` or `-3` to apply it in one step. Notes tied across the
+  bar line must be edited first.
 - Bars are added manually; add enough bars before entering or extending a
   note past the end. Deleting or cutting asks for confirmation, and at least
   one bar must remain. Whole-bar operations that would split a tied note or a

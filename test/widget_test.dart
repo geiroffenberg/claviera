@@ -336,6 +336,62 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('transpose bar applies a chosen semitone interval', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(568, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const ClavieraApp());
+    ScoreViewport viewport() =>
+        tester.widget<ScoreViewport>(find.byType(ScoreViewport));
+    final canvas = find.byKey(const ValueKey('score-canvas'));
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(160, 115));
+    await tester.pumpAndSettle();
+    final before =
+        viewport().score.measures[0].events.first.pitches.single.midiNote;
+    await tester.tap(find.byTooltip('Bar menu'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Transpose bar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transpose bar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Transpose bar 1'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), 'invalid');
+    await tester.ensureVisible(find.text('Apply'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a whole number of semitones.'), findsOneWidget);
+    expect(
+      viewport().score.measures[0].events.first.pitches.single.midiNote,
+      before,
+    );
+    await tester.enterText(find.byType(TextFormField), '3');
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(
+      viewport().score.measures[0].events.first.pitches.single.midiNote,
+      before + 3,
+    );
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byTooltip('Undo'),
+      200,
+      scrollable: find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(
+      viewport().score.measures[0].events.first.pitches.single.midiNote,
+      before,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('getting started is accessible and scrollable in landscape', (
     tester,
   ) async {

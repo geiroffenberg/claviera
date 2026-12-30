@@ -1006,6 +1006,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                 onPressed: () => Navigator.pop(context, 'voiceTranspose'),
               ),
               OutlinedButton.icon(
+                icon: const Icon(Icons.swap_vert),
+                label: const Text('Transpose bar'),
+                onPressed: () => Navigator.pop(context, 'barTranspose'),
+              ),
+              OutlinedButton.icon(
                 icon: const Icon(Icons.notes),
                 label: const Text('Bar note'),
                 onPressed: () => Navigator.pop(context, 'note'),
@@ -1046,6 +1051,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       await _voiceSwitch(measure);
     } else if (choice == 'voiceTranspose') {
       await _voiceTranspose(measure);
+    } else if (choice == 'barTranspose') {
+      await _transposeBar(measure);
     } else if (choice == 'note') {
       await _setBarNote(measure);
     } else if (choice == 'edit') {
@@ -1245,6 +1252,99 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                   const Text(
                     '±1 moves one step on the staff; ±12 moves one octave. '
                     'Change the voice in the right sidebar.',
+                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _transposeBar(int measure) async {
+    String? error;
+    var input = '1';
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          void move(int semitones) {
+            try {
+              setState(() => editor.transposeBar(measure, semitones));
+              _queueRecovery();
+              update(() => error = null);
+            } on EditException catch (exception) {
+              update(() => error = exception.message);
+            }
+          }
+
+          return AlertDialog(
+            title: Text('Transpose bar ${measure + 1}'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final (label, semitones) in const [
+                        ('+1', 1),
+                        ('-1', -1),
+                        ('+12', 12),
+                        ('-12', -12),
+                      ])
+                        OutlinedButton(
+                          onPressed: () => move(semitones),
+                          child: Text(label),
+                        ),
+                    ],
+                  ),
+                  TextFormField(
+                    initialValue: input,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      signed: true,
+                    ),
+                    onChanged: (value) => input = value,
+                    decoration: const InputDecoration(
+                      labelText: 'Semitones (e.g. 3 or -3)',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      final semitones = int.tryParse(input.trim());
+                      if (semitones == null) {
+                        update(
+                          () => error = 'Enter a whole number of semitones.',
+                        );
+                      } else {
+                        move(semitones);
+                      }
+                    },
+                    child: const Text('Apply'),
+                  ),
+                  const Text(
+                    'Moves all voices in this bar by semitones. '
+                    'The key signature stays the same; notes tied across '
+                    'bar lines cannot be transposed.',
                   ),
                   if (error != null)
                     Padding(
